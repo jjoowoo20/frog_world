@@ -35,8 +35,10 @@ class PondController extends ChangeNotifier {
   late DateTime _lastSeen = _clock();
   late DateTime _lastSaved = _lastSeen;
 
-  List<FrogSpec> get residents =>
-      [for (final f in frogCatalog) if (_met.containsKey(f.id)) f];
+  List<FrogSpec> get residents => [
+    for (final f in frogCatalog)
+      if (_met.containsKey(f.id)) f,
+  ];
 
   bool hasMet(FrogId id) => _met.containsKey(id);
   DateTime? metAt(FrogId id) => _met[id];
@@ -119,14 +121,16 @@ class PondController extends ChangeNotifier {
   Future<void> save() async {
     _lastSaved = _clock();
     try {
-      await store.write(jsonEncode({
-        'met': {
-          for (final e in _met.entries)
-            e.key.name: e.value.millisecondsSinceEpoch,
-        },
-        'waited': _waited.inMilliseconds,
-        'seen': _lastSeen.millisecondsSinceEpoch,
-      }));
+      await store.write(
+        jsonEncode({
+          'met': {
+            for (final e in _met.entries)
+              e.key.name: e.value.millisecondsSinceEpoch,
+          },
+          'waited': _waited.inMilliseconds,
+          'seen': _lastSeen.millisecondsSinceEpoch,
+        }),
+      );
     } catch (e) {
       debugPrint('저장 실패: $e');
     }

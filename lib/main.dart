@@ -18,10 +18,12 @@ Future<void> main() async {
     speed: double.tryParse(query['speed'] ?? _speed) ?? 1,
   );
   await pond.load();
-  runApp(FrogWorldApp(
-    pond: pond,
-    fixedHour: double.tryParse(query['hour'] ?? _hour),
-  ));
+  runApp(
+    FrogWorldApp(
+      pond: pond,
+      fixedHour: double.tryParse(query['hour'] ?? _hour),
+    ),
+  );
 }
 
 class FrogWorldApp extends StatelessWidget {

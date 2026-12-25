@@ -45,8 +45,10 @@ void main() {
   });
 
   test('대기 시간은 5분씩 길어진다', () {
-    expect([for (final f in frogCatalog) waitFor(f.id).inMinutes],
-        [0, 5, 10, 15, 20]);
+    expect(
+      [for (final f in frogCatalog) waitFor(f.id).inMinutes],
+      [0, 5, 10, 15, 20],
+    );
   });
 
   test('안 눌러도 도망가지 않고, 기다린 시간이 다음으로 넘어가지 않는다', () async {

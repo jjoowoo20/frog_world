@@ -7,8 +7,8 @@ import '../game/frog_catalog.dart';
 /// 세로 폰이든 넓은 창이든 같은 그림이 옆으로 더 펼쳐질 뿐이다.
 class Scene {
   Scene(this.size)
-      : scale = size.height / 1000,
-        halfW = size.width / size.height * 500;
+    : scale = size.height / 1000,
+      halfW = size.width / size.height * 500;
 
   static const horizon = 268.0;
   static const shore = 352.0;
@@ -31,8 +31,7 @@ class Scene {
       Offset(world.dx * scale + size.width / 2, world.dy * scale);
 
   /// 멀수록 작게.
-  static double depth(double y) =>
-      .72 + (y - 380) / 500 * .55;
+  static double depth(double y) => .72 + (y - 380) / 500 * .55;
 
   static const _spots = {
     FrogId.tree: Offset(-38, 652),

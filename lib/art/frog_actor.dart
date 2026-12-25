@@ -6,6 +6,7 @@ import 'package:flutter/painting.dart';
 import '../game/frog_catalog.dart';
 import 'frog_body.dart';
 import 'scene.dart';
+import 'sprite.dart';
 
 const frogSkins = <FrogId, FrogSkin>{
   FrogId.tree: FrogSkin(
@@ -111,8 +112,9 @@ void _tree(Canvas c, double t, double spring, double croak) {
   final calm = 1 - smooth(snap - 1.1, snap - .2, x) * .85;
   final enter = 1 - smooth(1.2, 3.2, x);
   final fly = Offset(
-      46 + math.cos(a) * 22 * calm + math.sin(x * 7) * 3 * calm + enter * 90,
-      -118 + math.sin(a * 1.4) * 17 * calm - enter * 60);
+    46 + math.cos(a) * 22 * calm + math.sin(x * 7) * 3 * calm + enter * 90,
+    -118 + math.sin(a * 1.4) * 17 * calm - enter * 60,
+  );
   final tongue = x > snap && x < snap + .34
       ? math.sin((x - snap) / .34 * math.pi)
       : 0.0;
@@ -146,8 +148,18 @@ void _tree(Canvas c, double t, double spring, double croak) {
     final p = Paint()
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
-    c.drawPath(path, p..strokeWidth = 7..color = const Color(0xFFB8505E));
-    c.drawPath(path, p..strokeWidth = 4.4..color = const Color(0xFFF58A8C));
+    c.drawPath(
+      path,
+      p
+        ..strokeWidth = 7
+        ..color = const Color(0xFFB8505E),
+    );
+    c.drawPath(
+      path,
+      p
+        ..strokeWidth = 4.4
+        ..color = const Color(0xFFF58A8C),
+    );
     c.drawCircle(tip, 5, Paint()..color = const Color(0xFFF58A8C));
   }
   if (x > 1.2 && x < snap + .17) _gnat(c, fly, t);
@@ -160,12 +172,15 @@ void _gnat(Canvas c, Offset at, double t) {
     c.translate(at.dx, at.dy - 1);
     c.rotate(s * (.5 + flap * .5));
     c.drawOval(
-        Rect.fromCenter(center: Offset(s * 4, -2), width: 7.5, height: 4),
-        Paint()..color = const Color(0xCCF4FBFF));
+      Rect.fromCenter(center: Offset(s * 4, -2), width: 7.5, height: 4),
+      Paint()..color = const Color(0xCCF4FBFF),
+    );
     c.restore();
   }
-  c.drawOval(Rect.fromCenter(center: at, width: 5.5, height: 4.4),
-      Paint()..color = const Color(0xFF3B3A46));
+  c.drawOval(
+    Rect.fromCenter(center: at, width: 5.5, height: 4.4),
+    Paint()..color = const Color(0xFF3B3A46),
+  );
 }
 
 // ── 졸린 개구리: 콧방울이 부풀다 터진다 ───────────────────────
@@ -174,7 +189,10 @@ void _sleepy(Canvas c, double t, double tapped) {
   const cycle = 11.0, pop = 9.0;
   final x = t % cycle;
   final nod = smooth(0, pop, x) * (1 - smooth(pop, pop + .16, x));
-  final jolt = math.max(pulse(pop, pop + 1.3, x, .12), pulse(0, 1.6, tapped, .2));
+  final jolt = math.max(
+    pulse(pop, pop + 1.3, x, .12),
+    pulse(0, 1.6, tapped, .2),
+  );
   final breath = math.sin(t * 1.15);
   final pose = FrogPose(
     squash: .05 + breath * .024,
@@ -186,68 +204,85 @@ void _sleepy(Canvas c, double t, double tapped) {
     blush: .65,
     look: const Offset(0, .5),
   );
-  FrogBody(frogSkins[FrogId.sleepy]!).paint(c, pose, hat: (c) {
-    _nightCap(c, nod, breath);
-    if (x < pop && tapped > 1.6) {
-      final grow = smooth(.8, pop, x);
-      final r = grow * 14 * (.86 + .14 * breath);
-      if (r > 1) {
-        final o = Offset(6 + r * .72, -74 + r * .5);
-        c.drawCircle(
+  FrogBody(frogSkins[FrogId.sleepy]!).paint(
+    c,
+    pose,
+    hat: (c) {
+      _nightCap(c);
+      if (x < pop && tapped > 1.6) {
+        final grow = smooth(.8, pop, x);
+        final r = grow * 14 * (.86 + .14 * breath);
+        if (r > 1) {
+          final o = Offset(6 + r * .72, -74 + r * .5);
+          c.drawCircle(
             o,
             r,
             Paint()
-              ..shader = ui.Gradient.radial(o, r, const [
-                Color(0x22DFF4FF),
-                Color(0x66CBEAFF),
-                Color(0xCCFFFFFF)
-              ], [0, .78, 1]));
-        c.drawCircle(o + Offset(-r * .35, -r * .38), r * .18,
-            Paint()..color = const Color(0xEEFFFFFF));
-      }
-    } else if (x >= pop && x < pop + .3) {
-      final k = (x - pop) / .3;
-      for (var i = 0; i < 7; i++) {
-        final a = i * math.pi * 2 / 7;
-        final d = Offset(math.cos(a), math.sin(a));
-        c.drawLine(
+              ..shader = ui.Gradient.radial(
+                o,
+                r,
+                const [Color(0x22DFF4FF), Color(0x66CBEAFF), Color(0xCCFFFFFF)],
+                [0, .78, 1],
+              ),
+          );
+          c.drawCircle(
+            o + Offset(-r * .35, -r * .38),
+            r * .18,
+            Paint()..color = const Color(0xEEFFFFFF),
+          );
+        }
+      } else if (x >= pop && x < pop + .3) {
+        final k = (x - pop) / .3;
+        for (var i = 0; i < 7; i++) {
+          final a = i * math.pi * 2 / 7;
+          final d = Offset(math.cos(a), math.sin(a));
+          c.drawLine(
             const Offset(16, -67) + d * (13 + k * 7),
             const Offset(16, -67) + d * (16 + k * 9),
             Paint()
               ..strokeWidth = 2
               ..strokeCap = StrokeCap.round
-              ..color = Color.fromRGBO(240, 250, 255, 1 - k));
+              ..color = Color.fromRGBO(240, 250, 255, 1 - k),
+          );
+        }
       }
-    }
-  });
+    },
+  );
   if (jolt < .3) {
     for (var i = 0; i < 3; i++) {
       final k = (t * .22 + i / 3) % 1;
       final s = 5 + k * 7;
       final at = Offset(46 + k * 24 + math.sin(k * 7) * 5, -108 - k * 48);
       c.drawPath(
-          Path()
-            ..moveTo(at.dx, at.dy)
-            ..relativeLineTo(s, 0)
-            ..relativeLineTo(-s, s)
-            ..relativeLineTo(s, 0),
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.6
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round
-            ..color = Color.fromRGBO(255, 255, 255, pulse(0, 1, k, .25) * .9));
+        Path()
+          ..moveTo(at.dx, at.dy)
+          ..relativeLineTo(s, 0)
+          ..relativeLineTo(-s, s)
+          ..relativeLineTo(s, 0),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.6
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..color = Color.fromRGBO(255, 255, 255, pulse(0, 1, k, .25) * .9),
+      );
     }
   }
 }
 
-void _nightCap(Canvas c, double nod, double breath) {
+void _nightCap(Canvas c) => Sprite.of(
+  'nightcap',
+  const Rect.fromLTRB(-26, -140, 54, -92),
+  _drawNightCap,
+).draw(c);
+
+void _drawNightCap(Canvas c) {
   const cloth = Color(0xFF6C6BA8), shade = Color(0xFF4B4A80);
   const line = Color(0xFF34345E);
   c.save();
   c.translate(1, -21);
   c.scale(.82);
-  final tip = Offset(46 + breath * 1.5, -110 + nod * 9);
+  const tip = Offset(46, -106);
   final cap = Path()
     ..moveTo(-19, -100)
     ..cubicTo(-16, -128, 14, -138, 32, -128)
@@ -256,13 +291,22 @@ void _nightCap(Canvas c, double nod, double breath) {
     ..quadraticBezierTo(19, -110, 19, -100)
     ..close();
   c.drawPath(
-      cap,
-      Paint()
-        ..shader = ui.Gradient.linear(const Offset(-10, -130),
-            const Offset(26, -100), const [cloth, shade]));
+    cap,
+    Paint()
+      ..shader = ui.Gradient.linear(
+        const Offset(-10, -130),
+        const Offset(26, -100),
+        const [cloth, shade],
+      ),
+  );
   c.save();
   c.clipPath(cap);
-  for (final (x, y) in [(-6.0, -116.0), (9.0, -124.0), (8.0, -108.0), (28.0, -122.0)]) {
+  for (final (x, y) in [
+    (-6.0, -116.0),
+    (9.0, -124.0),
+    (8.0, -108.0),
+    (28.0, -122.0),
+  ]) {
     c.drawCircle(Offset(x, y), 2.1, Paint()..color = const Color(0xFFFBE7A1));
   }
   c.restore();
@@ -273,7 +317,9 @@ void _nightCap(Canvas c, double nod, double breath) {
     ..color = line;
   c.drawPath(cap, stroke);
   final cuff = RRect.fromRectAndRadius(
-      const Rect.fromLTRB(-22, -105, 22, -96), const Radius.circular(5));
+    const Rect.fromLTRB(-22, -105, 22, -96),
+    const Radius.circular(5),
+  );
   c.drawRRect(cuff, Paint()..color = const Color(0xFFF6F0E2));
   c.drawRRect(cuff, stroke);
   c.drawCircle(tip, 6, Paint()..color = const Color(0xFFF6F0E2));
@@ -305,8 +351,11 @@ void _lotus(Canvas c, double t, double spring, double croak, double tapped) {
     throat: croak,
     blush: .55 + hide * .4,
   );
-  FrogBody(frogSkins[FrogId.lotus]!).paint(c, pose,
-      hat: (c) => _leafHat(c, down, math.sin(t * .9) * .05, drop: t));
+  FrogBody(frogSkins[FrogId.lotus]!).paint(
+    c,
+    pose,
+    hat: (c) => _leafHat(c, down, math.sin(t * .9) * .05, drop: t),
+  );
 }
 
 void _leafHat(Canvas c, double down, double sway, {double? drop}) {
@@ -314,25 +363,42 @@ void _leafHat(Canvas c, double down, double sway, {double? drop}) {
   c.translate(0, -124 + down * 28);
   c.rotate(sway);
   c.scale(1, 1 - down * .08);
+  Sprite.of(
+    'leafhat',
+    const Rect.fromLTRB(-70, -52, 70, 24),
+    _drawLeafHat,
+  ).draw(c);
+  if (drop != null) _drop(c, drop);
+  c.restore();
+}
+
+void _drawLeafHat(Canvas c) {
   const line = Color(0xFF2C5E40);
   final rim = Path()..moveTo(-66, 7);
   // 물결치는 잎 가장자리
   for (var i = 0; i < 6; i++) {
     final x = -66 + i * 22.0;
-    rim.quadraticBezierTo(x + 11, i.isEven ? 18 : 10, x + 22, 7 + (i == 5 ? 0 : 3));
+    rim.quadraticBezierTo(
+      x + 11,
+      i.isEven ? 18 : 10,
+      x + 22,
+      7 + (i == 5 ? 0 : 3),
+    );
   }
   rim
     ..cubicTo(60, -22, 30, -33, 0, -34)
     ..cubicTo(-30, -33, -60, -22, -66, 7)
     ..close();
   c.drawPath(
-      rim,
-      Paint()
-        ..shader = ui.Gradient.radial(const Offset(-16, -26), 84, const [
-          Color(0xFFB5DD7A),
-          Color(0xFF6DB262),
-          Color(0xFF3A8353)
-        ], [0, .5, 1]));
+    rim,
+    Paint()
+      ..shader = ui.Gradient.radial(
+        const Offset(-16, -26),
+        84,
+        const [Color(0xFFB5DD7A), Color(0xFF6DB262), Color(0xFF3A8353)],
+        [0, .5, 1],
+      ),
+  );
   c.save();
   c.clipPath(rim);
   final vein = Paint()
@@ -342,20 +408,26 @@ void _leafHat(Canvas c, double down, double sway, {double? drop}) {
   for (var i = 0; i < 9; i++) {
     final a = math.pi * (i + .5) / 9;
     c.drawPath(
-        Path()
-          ..moveTo(0, -29)
-          ..quadraticBezierTo(-math.cos(a) * 34, -26, -math.cos(a) * 74,
-              -10 + math.sin(a) * 28),
-        vein);
+      Path()
+        ..moveTo(0, -29)
+        ..quadraticBezierTo(
+          -math.cos(a) * 34,
+          -26,
+          -math.cos(a) * 74,
+          -10 + math.sin(a) * 28,
+        ),
+      vein,
+    );
   }
   c.restore();
   c.drawPath(
-      rim,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.1
-        ..strokeJoin = StrokeJoin.round
-        ..color = line);
+    rim,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.1
+      ..strokeJoin = StrokeJoin.round
+      ..color = line,
+  );
   // 꼭지
   final stem = Path()
     ..moveTo(0, -32)
@@ -363,23 +435,39 @@ void _leafHat(Canvas c, double down, double sway, {double? drop}) {
   final sp = Paint()
     ..style = PaintingStyle.stroke
     ..strokeCap = StrokeCap.round;
-  c.drawPath(stem, sp..strokeWidth = 7.5..color = line);
-  c.drawPath(stem, sp..strokeWidth = 4..color = const Color(0xFF86C26A));
-  if (drop != null) {
-    // 잎 위를 구르다 떨어지는 물방울
-    final k = (drop * .16) % 1;
-    final roll = smooth(.25, .72, k);
-    final fall = smooth(.72, .9, k);
-    final at = Offset(lerp(-8, -58, roll) - fall * 3,
-        lerp(-27, 3, roll * roll) + fall * fall * 62);
-    final alpha = pulse(0, .92, k, .06);
-    c.drawOval(
-        Rect.fromCenter(center: at, width: 8.5, height: 7 + fall * 4),
-        Paint()..color = Color.fromRGBO(214, 244, 255, .85 * alpha));
-    c.drawCircle(at + const Offset(-1.6, -1.4), 1.4,
-        Paint()..color = Color.fromRGBO(255, 255, 255, alpha));
-  }
-  c.restore();
+  c.drawPath(
+    stem,
+    sp
+      ..strokeWidth = 7.5
+      ..color = line,
+  );
+  c.drawPath(
+    stem,
+    sp
+      ..strokeWidth = 4
+      ..color = const Color(0xFF86C26A),
+  );
+}
+
+void _drop(Canvas c, double t) {
+  // 잎 위를 구르다 떨어지는 물방울
+  final k = (t * .16) % 1;
+  final roll = smooth(.25, .72, k);
+  final fall = smooth(.72, .9, k);
+  final at = Offset(
+    lerp(-8, -58, roll) - fall * 3,
+    lerp(-27, 3, roll * roll) + fall * fall * 62,
+  );
+  final alpha = pulse(0, .92, k, .06);
+  c.drawOval(
+    Rect.fromCenter(center: at, width: 8.5, height: 7 + fall * 4),
+    Paint()..color = Color.fromRGBO(214, 244, 255, .85 * alpha),
+  );
+  c.drawCircle(
+    at + const Offset(-1.6, -1.4),
+    1.4,
+    Paint()..color = Color.fromRGBO(255, 255, 255, alpha),
+  );
 }
 
 // ── 귤 얹은 개구리: 반신욕 ────────────────────────────────────
@@ -404,14 +492,19 @@ void _tangerine(Canvas c, double t, double croak) {
     blush: .95,
   );
   final body = FrogBody(frogSkins[FrogId.tangerine]!);
-  void frog(Canvas c) => body.paint(c, pose,
-      hat: (c) => _fruit(c, -tilt * 1.6 + slip * math.sin(x * 5) * .05));
+  void frog(Canvas c) => body.paint(
+    c,
+    pose,
+    hat: (c) => _fruit(c, -tilt * 1.6 + slip * math.sin(x * 5) * .05),
+  );
 
   c.save();
   c.translate(0, 32 + bob);
   // 물 밑으로 비쳐 보이는 몸
-  c.saveLayer(const Rect.fromLTRB(-70, line, 70, 12),
-      Paint()..color = const Color(0x50FFFFFF));
+  c.saveLayer(
+    const Rect.fromLTRB(-70, line, 70, 12),
+    Paint()..color = const Color(0x50FFFFFF),
+  );
   c.clipRect(const Rect.fromLTRB(-70, line, 70, 12));
   frog(c);
   c.restore();
@@ -425,62 +518,94 @@ void _tangerine(Canvas c, double t, double croak) {
   for (var i = 0; i < 3; i++) {
     final k = (t * .24 + i / 3) % 1;
     c.drawOval(
-        Rect.fromCenter(
-            center: Offset(0, line + 33), width: 88 + k * 62, height: 20 + k * 20),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.2 * (1 - k) + .5
-          ..color = Color.fromRGBO(255, 255, 255, .55 * (1 - k)));
+      Rect.fromCenter(
+        center: Offset(0, line + 33),
+        width: 88 + k * 62,
+        height: 20 + k * 20,
+      ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2 * (1 - k) + .5
+        ..color = Color.fromRGBO(255, 255, 255, .55 * (1 - k)),
+    );
   }
   // 김
   for (var i = 0; i < 5; i++) {
     final k = (t * .13 + i / 5) % 1;
     final at = Offset((i - 2) * 25 + math.sin(t * .8 + i * 2) * 7, -8 - k * 96);
     final r = 9 + k * 15;
-    c.drawCircle(
-        at,
-        r,
-        Paint()
-          ..shader = ui.Gradient.radial(at, r, [
-            Color.fromRGBO(255, 255, 255, .3 * pulse(0, 1, k, .35)),
-            const Color(0x00FFFFFF),
-          ]));
+    paintGlow(
+      c,
+      at,
+      r,
+      r,
+      const Color(0xFFFFFFFF),
+      alpha: .3 * pulse(0, 1, k, .35),
+    );
   }
 }
 
 void _fruit(Canvas c, double roll) {
+  Sprite.of(
+    'towel',
+    const Rect.fromLTRB(-22, -111, 22, -94),
+    _drawTowel,
+  ).draw(c);
   c.save();
+  c.translate(roll * 26, -121);
+  c.rotate(roll);
+  Sprite.of('fruit', const Rect.fromLTRB(-20, -28, 24, 18), _drawFruit).draw(c);
+  c.restore();
+}
+
+void _drawTowel(Canvas c) {
   // 이마에 접어 올린 수건
   final towel = RRect.fromRectAndRadius(
-      const Rect.fromLTRB(-19, -108, 19, -97), const Radius.circular(4));
+    const Rect.fromLTRB(-19, -108, 19, -97),
+    const Radius.circular(4),
+  );
   final stroke = Paint()
     ..style = PaintingStyle.stroke
     ..strokeWidth = 2
     ..color = const Color(0xFF8C7A5B);
   c.drawRRect(towel, Paint()..color = const Color(0xFFFFFBF0));
-  c.drawLine(const Offset(-12, -106), const Offset(-12, -99),
-      Paint()..strokeWidth = 3..color = const Color(0xFFEFA0A0));
+  c.drawLine(
+    const Offset(-12, -106),
+    const Offset(-12, -99),
+    Paint()
+      ..strokeWidth = 3
+      ..color = const Color(0xFFEFA0A0),
+  );
   c.drawRRect(towel, stroke);
-  c.translate(roll * 26, -121);
-  c.rotate(roll);
+}
+
+void _drawFruit(Canvas c) {
+  final stroke = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2;
   final r = Rect.fromCenter(center: Offset.zero, width: 34, height: 28);
   c.drawOval(
-      r,
-      Paint()
-        ..shader = ui.Gradient.radial(const Offset(-5, -7), 25, const [
-          Color(0xFFFFCB62),
-          Color(0xFFFB9A2F),
-          Color(0xFFDD6E1C)
-        ], [0, .5, 1]));
+    r,
+    Paint()
+      ..shader = ui.Gradient.radial(
+        const Offset(-5, -7),
+        25,
+        const [Color(0xFFFFCB62), Color(0xFFFB9A2F), Color(0xFFDD6E1C)],
+        [0, .5, 1],
+      ),
+  );
   for (var i = 0; i < 11; i++) {
     c.drawCircle(
-        Offset((hash(i) - .5) * 25, (hash(i + 40) - .3) * 17), .75,
-        Paint()..color = const Color(0x66B9520F));
+      Offset((hash(i) - .5) * 25, (hash(i + 40) - .3) * 17),
+      .75,
+      Paint()..color = const Color(0x66B9520F),
+    );
   }
+  c.drawOval(r, stroke..color = const Color(0xFF9A4A16));
   c.drawOval(
-      r, stroke..color = const Color(0xFF9A4A16));
-  c.drawOval(Rect.fromCenter(center: const Offset(-7, -7), width: 8, height: 4.5),
-      Paint()..color = const Color(0x99FFFFFF));
+    Rect.fromCenter(center: const Offset(-7, -7), width: 8, height: 4.5),
+    Paint()..color = const Color(0x99FFFFFF),
+  );
   final leaf = Path()
     ..moveTo(1, -13)
     ..quadraticBezierTo(7, -25, 19, -20)
@@ -488,7 +613,6 @@ void _fruit(Canvas c, double roll) {
     ..close();
   c.drawPath(leaf, Paint()..color = const Color(0xFF69AC4B));
   c.drawPath(leaf, stroke..color = const Color(0xFF2F5F31));
-  c.restore();
 }
 
 // ── 낚시하는 개구리: 대부분 장화 ───────────────────────────────
@@ -518,8 +642,11 @@ void _fishing(Canvas c, double t, double spring, double croak) {
     squash: _breath(t) + spring - up * .02,
     headTilt: gloom ? -.06 : math.sin(t * .5) * .02,
     armLift: 1,
-    look: Offset.lerp(const Offset(.8, .6),
-        Offset((dangle.dx) / 90, (dangle.dy + 99) / 60), up)!,
+    look: Offset.lerp(
+      const Offset(.8, .6),
+      Offset((dangle.dx) / 90, (dangle.dy + 99) / 60),
+      up,
+    )!,
     lidLeft: proud ? 1 : math.max(lid, gloom ? .5 : .0),
     lidRight: proud ? 1 : math.max(lid, gloom ? .5 : .0),
     happy: proud,
@@ -527,12 +654,12 @@ void _fishing(Canvas c, double t, double spring, double croak) {
     mouth: croak > .2
         ? Mouth.open
         : proud
-            ? Mouth.grin
-            : gloom
-                ? Mouth.flat
-                : biting > .3
-                    ? Mouth.tiny
-                    : Mouth.smile,
+        ? Mouth.grin
+        : gloom
+        ? Mouth.flat
+        : biting > .3
+        ? Mouth.tiny
+        : Mouth.smile,
     gape: croak > .2 ? croak : 1,
     throat: croak,
     blush: proud ? .9 : .45,
@@ -549,15 +676,32 @@ void _fishing(Canvas c, double t, double spring, double croak) {
   final p = Paint()
     ..style = PaintingStyle.stroke
     ..strokeCap = StrokeCap.round;
-  c.drawPath(rod, p..strokeWidth = 5.6..color = const Color(0xFF5B3A22));
-  c.drawPath(rod, p..strokeWidth = 2.8..color = const Color(0xFFC68B4E));
+  c.drawPath(
+    rod,
+    p
+      ..strokeWidth = 5.6
+      ..color = const Color(0xFF5B3A22),
+  );
+  c.drawPath(
+    rod,
+    p
+      ..strokeWidth = 2.8
+      ..color = const Color(0xFFC68B4E),
+  );
   final slack = (1 - up) * (1 - biting) * 13;
   c.drawPath(
-      Path()
-        ..moveTo(tip.dx, tip.dy)
-        ..quadraticBezierTo((tip.dx + hook.dx) / 2 + slack,
-            (tip.dy + hook.dy) / 2 + slack, hook.dx, hook.dy - 7),
-      p..strokeWidth = 1.1..color = const Color(0xCCFFFFFF));
+    Path()
+      ..moveTo(tip.dx, tip.dy)
+      ..quadraticBezierTo(
+        (tip.dx + hook.dx) / 2 + slack,
+        (tip.dy + hook.dy) / 2 + slack,
+        hook.dx,
+        hook.dy - 7,
+      ),
+    p
+      ..strokeWidth = 1.1
+      ..color = const Color(0xCCFFFFFF),
+  );
   // 앞발이 낚싯대를 쥔다
   final skin = frogSkins[FrogId.fishing]!;
   c.drawCircle(hand, 7, Paint()..color = skin.line);
@@ -567,12 +711,16 @@ void _fishing(Canvas c, double t, double spring, double croak) {
     for (var i = 0; i < 2; i++) {
       final k = (t * (biting > .2 ? 1.6 : .35) + i / 2) % 1;
       c.drawOval(
-          Rect.fromCenter(
-              center: const Offset(118, 10), width: 10 + k * 34, height: 4 + k * 12),
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.5
-            ..color = Color.fromRGBO(255, 255, 255, .6 * (1 - k)));
+        Rect.fromCenter(
+          center: const Offset(118, 10),
+          width: 10 + k * 34,
+          height: 4 + k * 12,
+        ),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..color = Color.fromRGBO(255, 255, 255, .6 * (1 - k)),
+      );
     }
   }
   if (up > .25 && x < release) {
@@ -583,16 +731,30 @@ void _fishing(Canvas c, double t, double spring, double croak) {
     c.restore();
   } else {
     c.drawCircle(hook, 5.6, Paint()..color = const Color(0xFFFFFFFF));
-    c.drawArc(Rect.fromCircle(center: hook, radius: 5.6), math.pi, math.pi, true,
-        Paint()..color = const Color(0xFFE5543F));
+    c.drawArc(
+      Rect.fromCircle(center: hook, radius: 5.6),
+      math.pi,
+      math.pi,
+      true,
+      Paint()..color = const Color(0xFFE5543F),
+    );
     c.drawCircle(
-        hook,
-        5.6,
-        p..strokeWidth = 1.5..color = const Color(0xFF6E2A24));
+      hook,
+      5.6,
+      p
+        ..strokeWidth = 1.5
+        ..color = const Color(0xFF6E2A24),
+    );
   }
 }
 
-void _strawHat(Canvas c) {
+void _strawHat(Canvas c) => Sprite.of(
+  'strawhat',
+  const Rect.fromLTRB(-50, -146, 50, -104),
+  _drawStrawHat,
+).draw(c);
+
+void _drawStrawHat(Canvas c) {
   c.save();
   c.translate(0, -11);
   final stroke = Paint()
@@ -600,10 +762,17 @@ void _strawHat(Canvas c) {
     ..strokeWidth = 2
     ..strokeJoin = StrokeJoin.round
     ..color = const Color(0xFF7A5428);
-  final brim = Rect.fromCenter(center: const Offset(0, -109), width: 92, height: 23);
+  final brim = Rect.fromCenter(
+    center: const Offset(0, -109),
+    width: 92,
+    height: 23,
+  );
   final straw = Paint()
-    ..shader = ui.Gradient.linear(const Offset(-30, -140), const Offset(30, -98),
-        const [Color(0xFFFFE9A6), Color(0xFFD9A850)]);
+    ..shader = ui.Gradient.linear(
+      const Offset(-30, -140),
+      const Offset(30, -98),
+      const [Color(0xFFFFE9A6), Color(0xFFD9A850)],
+    );
   c.drawOval(brim, straw);
   c.drawOval(brim, stroke);
   final crown = Path()
@@ -620,25 +789,36 @@ void _strawHat(Canvas c) {
     ..color = const Color(0x55906224);
   for (var i = 0; i < 4; i++) {
     c.drawPath(
-        Path()
-          ..moveTo(-26, -120.0 - i * 5)
-          ..quadraticBezierTo(0, -113.0 - i * 5, 26, -120.0 - i * 5),
-        weave);
+      Path()
+        ..moveTo(-26, -120.0 - i * 5)
+        ..quadraticBezierTo(0, -113.0 - i * 5, 26, -120.0 - i * 5),
+      weave,
+    );
   }
   c.drawPath(
-      Path()
-        ..moveTo(-26, -114)
-        ..quadraticBezierTo(0, -106, 26, -114),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 7
-        ..color = const Color(0xFFD65B4A));
+    Path()
+      ..moveTo(-26, -114)
+      ..quadraticBezierTo(0, -106, 26, -114),
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 7
+      ..color = const Color(0xFFD65B4A),
+  );
   c.restore();
   c.drawPath(crown, stroke);
   c.restore();
 }
 
 void _boot(Canvas c, double t) {
+  Sprite.of('boot', const Rect.fromLTRB(-14, -11, 30, 36), _drawBoot).draw(c);
+  final k = (t * 1.1) % 1;
+  c.drawOval(
+    Rect.fromCenter(center: Offset(-6, 37 + k * k * 34), width: 3.4, height: 5),
+    Paint()..color = Color.fromRGBO(214, 244, 255, 1 - k),
+  );
+}
+
+void _drawBoot(Canvas c) {
   const line = Color(0xFF3B2B2B);
   final boot = Path()
     ..moveTo(-9, -5)
@@ -649,13 +829,19 @@ void _boot(Canvas c, double t) {
     ..lineTo(-10, 32)
     ..close();
   c.drawPath(
-      boot,
-      Paint()
-        ..shader = ui.Gradient.linear(const Offset(-9, 0), const Offset(20, 32),
-            const [Color(0xFFD9705A), Color(0xFF8E3A3C)]));
+    boot,
+    Paint()
+      ..shader = ui.Gradient.linear(
+        const Offset(-9, 0),
+        const Offset(20, 32),
+        const [Color(0xFFD9705A), Color(0xFF8E3A3C)],
+      ),
+  );
   c.drawRect(const Rect.fromLTRB(-11, 29, 27, 33), Paint()..color = line);
-  c.drawRect(const Rect.fromLTRB(-10.5, -8, 10.5, -1),
-      Paint()..color = const Color(0xFFF1D9B4));
+  c.drawRect(
+    const Rect.fromLTRB(-10.5, -8, 10.5, -1),
+    Paint()..color = const Color(0xFFF1D9B4),
+  );
   final p = Paint()
     ..style = PaintingStyle.stroke
     ..strokeWidth = 2
@@ -663,10 +849,6 @@ void _boot(Canvas c, double t) {
     ..color = line;
   c.drawPath(boot, p);
   c.drawRect(const Rect.fromLTRB(-10.5, -8, 10.5, -1), p);
-  final k = (t * 1.1) % 1;
-  c.drawOval(
-      Rect.fromCenter(center: Offset(-6, 37 + k * k * 34), width: 3.4, height: 5),
-      Paint()..color = Color.fromRGBO(214, 244, 255, 1 - k));
 }
 
 void _fish(Canvas c, double t) {
@@ -680,16 +862,25 @@ void _fish(Canvas c, double t) {
     ..cubicTo(-11, 18, -13, 2, 0, -7)
     ..close();
   c.drawPath(
-      fish,
-      Paint()
-        ..shader = ui.Gradient.linear(const Offset(-10, 0), const Offset(10, 0),
-            const [Color(0xFFFFF3E3), Color(0xFFF79A5C)]));
+    fish,
+    Paint()
+      ..shader = ui.Gradient.linear(
+        const Offset(-10, 0),
+        const Offset(10, 0),
+        const [Color(0xFFFFF3E3), Color(0xFFF79A5C)],
+      ),
+  );
   c.drawPath(
-      fish,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.9
-        ..strokeJoin = StrokeJoin.round
-        ..color = const Color(0xFF7A3E25));
-  c.drawCircle(const Offset(3.5, 3), 1.8, Paint()..color = const Color(0xFF2B2320));
+    fish,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.9
+      ..strokeJoin = StrokeJoin.round
+      ..color = const Color(0xFF7A3E25),
+  );
+  c.drawCircle(
+    const Offset(3.5, 3),
+    1.8,
+    Paint()..color = const Color(0xFF2B2320),
+  );
 }

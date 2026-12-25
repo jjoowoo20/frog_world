@@ -14,7 +14,10 @@ import 'package:frog_world/game/frog_catalog.dart';
 Future<void> _save(String name, Size size, void Function(Canvas) draw) async {
   final r = ui.PictureRecorder();
   draw(Canvas(r));
-  final img = await r.endRecording().toImage(size.width.ceil(), size.height.ceil());
+  final img = await r.endRecording().toImage(
+    size.width.ceil(),
+    size.height.ceil(),
+  );
   final png = await img.toByteData(format: ui.ImageByteFormat.png);
   File('build/preview/$name.png')
     ..createSync(recursive: true)
@@ -25,11 +28,15 @@ Future<void> _pond(String name, Size size, double hour, PondMoment m) {
   final p = PondPalette.at(hour);
   final back = bakeBackdrop(size, 1, p);
   return _save(
-      name,
-      size,
-      (c) => PondPainter(
-              moment: m, backdrop: back, palette: p, repaint: ValueNotifier(0))
-          .paint(c, size));
+    name,
+    size,
+    (c) => PondPainter(
+      moment: m,
+      backdrop: back,
+      palette: p,
+      repaint: ValueNotifier(0),
+    ).paint(c, size),
+  );
 }
 
 void main() {
@@ -45,14 +52,15 @@ void main() {
       await _pond('night', phone, 23, all(14));
       await _pond('wide', const Size(1600, 900), 12, all(5));
       await _pond(
-          'guest',
-          phone,
-          7,
-          PondMoment()
-            ..t = 3
-            ..approach = 1
-            ..residents = [FrogId.tree]
-            ..guest = FrogId.sleepy);
+        'guest',
+        phone,
+        7,
+        PondMoment()
+          ..t = 3
+          ..approach = 1
+          ..residents = [FrogId.tree]
+          ..guest = FrogId.sleepy,
+      );
       // 개구리별 버릇을 시간순으로 늘어놓은 표
       const times = [0.5, 3.0, 9.35, 9.9, 11.0, 28.5];
       await _save('acts', const Size(1500, 1300), (c) {

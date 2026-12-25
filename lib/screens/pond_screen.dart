@@ -135,8 +135,8 @@ class _PondScreenState extends State<PondScreen>
       return;
     }
     // 앞에 있는 개구리부터 살핀다.
-    final front = [..._moment.residents]..sort(
-        (a, b) => scene.spotOf(b).dy.compareTo(scene.spotOf(a).dy));
+    final front = [..._moment.residents]
+      ..sort((a, b) => scene.spotOf(b).dy.compareTo(scene.spotOf(a).dy));
     for (final id in front) {
       if (id == _moment.arriving && _moment.arrivalAge < PondMoment.flight) {
         continue;
@@ -175,79 +175,87 @@ class _PondScreenState extends State<PondScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFF2A7D85),
-      body: LayoutBuilder(builder: (context, box) {
-        final size = box.biggest;
-        if (size.isEmpty) return const SizedBox();
-        _bake(size, math.min(MediaQuery.devicePixelRatioOf(context), 2.5));
-        final scene = Scene(size);
-        final pad = MediaQuery.paddingOf(context);
-        final bush = scene.toScreen(scene.bush);
-        return Stack(children: [
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapUp: (d) => _onTap(d, size),
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  painter: PondPainter(
-                    moment: _moment,
-                    backdrop: _backdrop!,
-                    palette: _palette,
-                    repaint: _frame,
+      body: LayoutBuilder(
+        builder: (context, box) {
+          final size = box.biggest;
+          if (size.isEmpty) return const SizedBox();
+          _bake(size, math.min(MediaQuery.devicePixelRatioOf(context), 2.5));
+          final scene = Scene(size);
+          final pad = MediaQuery.paddingOf(context);
+          final bush = scene.toScreen(scene.bush);
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: (d) => _onTap(d, size),
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: PondPainter(
+                        moment: _moment,
+                        backdrop: _backdrop!,
+                        palette: _palette,
+                        repaint: _frame,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
-          if (_speaker != null) _bubble(scene, _speaker!),
-          // 화면 낭독기로도 손님을 맞이할 수 있게.
-          if (_moment.guest != null)
-            Positioned(
-              left: bush.dx - 60,
-              top: bush.dy - 100 * scene.scale,
-              width: 120,
-              height: 90 * scene.scale,
-              child: IgnorePointer(
-                child: Semantics(
-                  button: true,
-                  label: '부스럭거리는 풀숲 들춰 보기',
-                  onTap: _welcome,
-                  child: const SizedBox.expand(),
-                ),
-              ),
-            ),
-          Positioned(
-            left: 16 + pad.left,
-            bottom: 16 + pad.bottom,
-            child: _BookButton(onTap: _openBook),
-          ),
-          Positioned(
-            left: 20,
-            right: 20,
-            top: pad.top + 28,
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 420),
-              switchInCurve: Curves.easeOutCubic,
-              transitionBuilder: (child, a) => FadeTransition(
-                opacity: CurvedAnimation(parent: a, curve: const Interval(0, .6)),
-                child: SlideTransition(
-                  position:
-                      Tween(begin: const Offset(0, -.35), end: Offset.zero)
-                          .animate(a),
-                  child: child,
-                ),
-              ),
-              child: _card == null
-                  ? const SizedBox(width: double.infinity)
-                  : _WelcomeCard(
-                      key: ValueKey(_card!.id),
-                      spec: _card!,
-                      onTap: () => setState(() => _card = null),
+              if (_speaker != null) _bubble(scene, _speaker!),
+              // 화면 낭독기로도 손님을 맞이할 수 있게.
+              if (_moment.guest != null)
+                Positioned(
+                  left: bush.dx - 60,
+                  top: bush.dy - 100 * scene.scale,
+                  width: 120,
+                  height: 90 * scene.scale,
+                  child: IgnorePointer(
+                    child: Semantics(
+                      button: true,
+                      label: '부스럭거리는 풀숲 들춰 보기',
+                      onTap: _welcome,
+                      child: const SizedBox.expand(),
                     ),
-            ),
-          ),
-        ]);
-      }),
+                  ),
+                ),
+              Positioned(
+                left: 16 + pad.left,
+                bottom: 16 + pad.bottom,
+                child: _BookButton(onTap: _openBook),
+              ),
+              Positioned(
+                left: 20,
+                right: 20,
+                top: pad.top + 28,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 420),
+                  switchInCurve: Curves.easeOutCubic,
+                  transitionBuilder: (child, a) => FadeTransition(
+                    opacity: CurvedAnimation(
+                      parent: a,
+                      curve: const Interval(0, .6),
+                    ),
+                    child: SlideTransition(
+                      position: Tween(
+                        begin: const Offset(0, -.35),
+                        end: Offset.zero,
+                      ).animate(a),
+                      child: child,
+                    ),
+                  ),
+                  child: _card == null
+                      ? const SizedBox(width: double.infinity)
+                      : _WelcomeCard(
+                          key: ValueKey(_card!.id),
+                          spec: _card!,
+                          onTap: () => setState(() => _card = null),
+                        ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -276,9 +284,14 @@ class _PondScreenState extends State<PondScreen>
                 color: _paper,
                 borderRadius: BorderRadius.circular(18),
               ),
-              child: Text(spec.croak,
-                  style: const TextStyle(
-                      color: _ink, fontSize: 15, fontWeight: FontWeight.w700)),
+              child: Text(
+                spec.croak,
+                style: const TextStyle(
+                  color: _ink,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ),
         ),
@@ -288,18 +301,22 @@ class _PondScreenState extends State<PondScreen>
 
   Future<void> _openBook() async {
     setState(() => _card = null);
-    await Navigator.of(context).push(PageRouteBuilder<void>(
-      transitionDuration: const Duration(milliseconds: 380),
-      pageBuilder: (_, _, _) => BookScreen(pond: pond),
-      transitionsBuilder: (_, a, _, child) => FadeTransition(
-        opacity: a,
-        child: SlideTransition(
-          position: Tween(begin: const Offset(0, .05), end: Offset.zero)
-              .animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
-          child: child,
+    await Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 380),
+        pageBuilder: (_, _, _) => BookScreen(pond: pond),
+        transitionsBuilder: (_, a, _, child) => FadeTransition(
+          opacity: a,
+          child: SlideTransition(
+            position: Tween(
+              begin: const Offset(0, .05),
+              end: Offset.zero,
+            ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
+            child: child,
+          ),
         ),
       ),
-    ));
+    );
   }
 }
 
@@ -318,13 +335,21 @@ class _BookButton extends StatelessWidget {
         onTap: onTap,
         child: const Padding(
           padding: EdgeInsets.fromLTRB(15, 12, 18, 12),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.menu_book_rounded, size: 20, color: _ink),
-            SizedBox(width: 8),
-            Text('도감',
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.menu_book_rounded, size: 20, color: _ink),
+              SizedBox(width: 8),
+              Text(
+                '도감',
                 style: TextStyle(
-                    color: _ink, fontSize: 15, fontWeight: FontWeight.w700)),
-          ]),
+                  color: _ink,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -350,22 +375,36 @@ class _WelcomeCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(24),
             boxShadow: const [
               BoxShadow(
-                  color: Color(0x40123A34), blurRadius: 24, offset: Offset(0, 8))
+                color: Color(0x40123A34),
+                blurRadius: 24,
+                offset: Offset(0, 8),
+              ),
             ],
           ),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text('${spec.name}가 놀러 왔어요',
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${spec.name}가 놀러 왔어요',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                    color: _ink, fontSize: 20, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 6),
-            Text(spec.line,
+                  color: _ink,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                spec.line,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                    color: _ink.withValues(alpha: .78),
-                    fontSize: 15,
-                    height: 1.4)),
-          ]),
+                  color: _ink.withValues(alpha: .78),
+                  fontSize: 15,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
