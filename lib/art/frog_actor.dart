@@ -1,886 +1,857 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 
 import '../game/frog_catalog.dart';
-import 'frog_body.dart';
-import 'scene.dart';
-import 'sprite.dart';
+import 'dots.dart';
+import 'frog_sprites.dart';
 
-const frogSkins = <FrogId, FrogSkin>{
-  FrogId.tree: FrogSkin(
-    light: Color(0xFFC9EC72),
-    base: Color(0xFF86CB4D),
-    dark: Color(0xFF4C9A43),
-    line: Color(0xFF2C5B36),
-    marks: Marks.stripe,
-  ),
-  FrogId.sleepy: FrogSkin(
-    light: Color(0xFFB9D6E2),
-    base: Color(0xFF85AFC6),
-    dark: Color(0xFF587F9F),
-    line: Color(0xFF34506C),
-    belly: Color(0xFFF7F3E8),
-    bellyShade: Color(0xFFD5D8D8),
-    blush: Color(0xFFF2A0B0),
-    marks: Marks.spots,
-  ),
-  FrogId.lotus: FrogSkin(
-    light: Color(0xFFF7DDA0),
-    base: Color(0xFFE2B566),
-    dark: Color(0xFFB57F42),
-    line: Color(0xFF6E4A2D),
-    blush: Color(0xFFFF7F6E),
-    iris: Color(0xFF7FA650),
-    marks: Marks.freckles,
-  ),
-  FrogId.tangerine: FrogSkin(
-    light: Color(0xFFE6E58A),
-    base: Color(0xFFB9C356),
-    dark: Color(0xFF829540),
-    line: Color(0xFF525B2B),
-    blush: Color(0xFFFF7B62),
-  ),
-  FrogId.fishing: FrogSkin(
-    light: Color(0xFF93D9B6),
-    base: Color(0xFF4FAE8C),
-    dark: Color(0xFF2E7C6E),
-    line: Color(0xFF1D4C4A),
-    marks: Marks.spots,
-  ),
-};
+/// 물이나 찻잔에 몸을 담근 개구리는 따로 앉을 자리가 필요 없다.
+bool isSoaking(FrogId id) =>
+    const {Seat.soak, Seat.cup}.contains(specOf(id).seat);
 
-/// 물속에 몸을 담그고 있어 자리(연잎, 돌)가 필요 없는 개구리.
-bool isSoaking(FrogId id) => id == FrogId.tangerine;
-
-/// 개구리 한 마리를 제 버릇과 함께 그린다. 발밑이 원점.
+/// 개구리 한 마리를 제 버릇과 함께 그린다. 발밑 가운데가 원점, 단위는 도트.
 ///
-/// [t]는 흐르는 시간(초), [tapped]는 마지막으로 눌린 뒤 지난 시간.
-void paintFrog(Canvas c, FrogId id, double t, {double tapped = 1e9}) {
-  final hop = tapped < .55 ? math.sin(tapped / .55 * math.pi) : 0.0;
-  final land = pulse(.5, .85, tapped, .1);
-  final croak = pulse(0, .9, tapped, .12);
+/// [t]는 흐르는 시간(초), [tapped]는 마지막으로 눌린 뒤 지난 시간,
+/// [night]는 0 낮, 1 밤.
+void paintFrog(Canvas c, FrogId id, double t,
+    {double tapped = 1e9, double night = 0}) {
   c.save();
-  if (id != FrogId.sleepy && !isSoaking(id)) c.translate(0, -hop * 20);
-  final spring = land * .1 - hop * .08;
+  c.translate(-widthOf(id) / 2, -frogH.toDouble());
+  final a = _Act(c, id, t, tapped, night);
   switch (id) {
     case FrogId.tree:
-      _tree(c, t, spring, croak);
+      a.tree();
     case FrogId.sleepy:
-      _sleepy(c, t, tapped);
+      a.sleepy();
     case FrogId.lotus:
-      _lotus(c, t, spring, croak, tapped);
+      a.lotus();
     case FrogId.tangerine:
-      _tangerine(c, t, croak);
+      a.tangerine();
     case FrogId.fishing:
-      _fishing(c, t, spring, croak);
+      a.fishing();
+    case FrogId.pond:
+      a.pond();
+    case FrogId.kid:
+      a.kid();
+    case FrogId.blush:
+      a.blush();
+    case FrogId.umbrella:
+      a.umbrella();
+    case FrogId.moss:
+      a.moss();
+    case FrogId.mud:
+      a.mud();
+    case FrogId.pebble:
+      a.pebble();
+    case FrogId.mushroom:
+      a.mushroom();
+    case FrogId.yawn:
+      a.yawn();
+    case FrogId.chubby:
+      a.chubby();
+    case FrogId.strawberry:
+      a.strawberry();
+    case FrogId.drop:
+      a.dropFrog();
+    case FrogId.scarf:
+      a.scarf();
+    case FrogId.book:
+      a.book();
+    case FrogId.bee:
+      a.bee();
+    case FrogId.teacup:
+      a.teacup();
+    case FrogId.blossom:
+      a.blossom();
+    case FrogId.snowman:
+      a.snowman();
+    case FrogId.guitar:
+      a.guitar();
+    case FrogId.glass:
+      a.glass();
+    case FrogId.cloud:
+      a.cloud();
+    case FrogId.firefly:
+      a.firefly();
+    case FrogId.moon:
+      a.moon();
+    case FrogId.galaxy:
+      a.galaxy();
+    case FrogId.grandpa:
+      a.grandpa();
   }
   c.restore();
 }
 
-/// 풀숲에서 튀어나와 날아가는 동안의 모습. [k] 0..1.
-void paintFlyingFrog(Canvas c, FrogId id, double k) {
-  final stretch = math.sin(k * math.pi) * .16;
-  FrogBody(frogSkins[id]!).paint(
-    c,
-    FrogPose(
-      squash: -stretch,
-      armLift: k > .06 && k < .88 ? 1 : 0,
-      mouth: Mouth.grin,
-      wide: .3,
-      look: const Offset(-.4, .3),
-    ),
-    hat: switch (id) {
-      FrogId.lotus => (c) => _leafHat(c, 0, 0),
-      FrogId.tangerine => (c) => _fruit(c, 0),
-      FrogId.fishing => _strawHat,
-      _ => null,
-    },
-  );
-}
-
-double _breath(double t, [double speed = 1.7]) => math.sin(t * speed) * .014;
-
-// ── 청개구리: 날벌레를 좇다가 혀를 쏙 ─────────────────────────
-
-void _tree(Canvas c, double t, double spring, double croak) {
-  const cycle = 13.0, snap = 9.2;
-  final x = t % cycle;
-  final chase = smooth(1.5, 2.5, x) * (1 - smooth(snap + .3, snap + .5, x));
-  final a = x * 2.1;
-  final calm = 1 - smooth(snap - 1.1, snap - .2, x) * .85;
-  final enter = 1 - smooth(1.2, 3.2, x);
-  final fly = Offset(
-    46 + math.cos(a) * 22 * calm + math.sin(x * 7) * 3 * calm + enter * 90,
-    -118 + math.sin(a * 1.4) * 17 * calm - enter * 60,
-  );
-  final tongue = x > snap && x < snap + .34
-      ? math.sin((x - snap) / .34 * math.pi)
-      : 0.0;
-  final gulp = pulse(snap + .4, snap + 1, x, .2);
-  final happy = x > snap + .45 && x < snap + 2.1;
-  final target = (fly - const Offset(0, -99)) / 60;
-  final lid = blinkAt(t, 1);
-
-  final pose = FrogPose(
-    squash: _breath(t) + spring + gulp * .05,
-    headTilt: chase * target.dx * .09,
-    headDy: -chase * 2 + gulp * 3,
-    look: Offset.lerp(Offset(math.sin(t * .4) * .5, 0), target, chase)!,
-    lidLeft: happy ? 1 : lid,
-    lidRight: happy ? 1 : lid,
-    happy: happy,
-    mouth: croak > .1 || tongue > 0 ? Mouth.open : Mouth.smile,
-    gape: math.max(croak, tongue),
-    throat: math.max(croak, gulp),
-    wide: smooth(snap - .9, snap - .3, x) * (happy ? 0 : .5),
-  );
-  FrogBody(frogSkins[FrogId.tree]!).paint(c, pose);
-
-  final from = FrogBody.mouthPoint + const Offset(0, 6);
-  if (tongue > 0) {
-    final tip = Offset.lerp(from, fly, tongue)!;
-    final bend = Offset.lerp(from, tip, .5)! + const Offset(8, 10);
-    final path = Path()
-      ..moveTo(from.dx, from.dy)
-      ..quadraticBezierTo(bend.dx, bend.dy, tip.dx, tip.dy);
-    final p = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    c.drawPath(
-      path,
-      p
-        ..strokeWidth = 7
-        ..color = const Color(0xFFB8505E),
-    );
-    c.drawPath(
-      path,
-      p
-        ..strokeWidth = 4.4
-        ..color = const Color(0xFFF58A8C),
-    );
-    c.drawCircle(tip, 5, Paint()..color = const Color(0xFFF58A8C));
-  }
-  if (x > 1.2 && x < snap + .17) _gnat(c, fly, t);
-}
-
-void _gnat(Canvas c, Offset at, double t) {
-  final flap = .5 + .5 * math.sin(t * 60);
-  for (final s in [-1.0, 1.0]) {
-    c.save();
-    c.translate(at.dx, at.dy - 1);
-    c.rotate(s * (.5 + flap * .5));
-    c.drawOval(
-      Rect.fromCenter(center: Offset(s * 4, -2), width: 7.5, height: 4),
-      Paint()..color = const Color(0xCCF4FBFF),
-    );
-    c.restore();
-  }
-  c.drawOval(
-    Rect.fromCenter(center: at, width: 5.5, height: 4.4),
-    Paint()..color = const Color(0xFF3B3A46),
-  );
-}
-
-// ── 졸린 개구리: 콧방울이 부풀다 터진다 ───────────────────────
-
-void _sleepy(Canvas c, double t, double tapped) {
-  const cycle = 11.0, pop = 9.0;
-  final x = t % cycle;
-  final nod = smooth(0, pop, x) * (1 - smooth(pop, pop + .16, x));
-  final jolt = math.max(
-    pulse(pop, pop + 1.3, x, .12),
-    pulse(0, 1.6, tapped, .2),
-  );
-  final breath = math.sin(t * 1.15);
-  final pose = FrogPose(
-    squash: .05 + breath * .024,
-    headDy: 7 + nod * 7 - jolt * 8,
-    headTilt: -.07 - nod * .13 + jolt * .06,
-    lidLeft: 1 - jolt * .42,
-    lidRight: 1 - jolt * .1,
-    mouth: Mouth.tiny,
-    blush: .65,
-    look: const Offset(0, .5),
-  );
-  FrogBody(frogSkins[FrogId.sleepy]!).paint(
-    c,
-    pose,
-    hat: (c) {
-      _nightCap(c);
-      if (x < pop && tapped > 1.6) {
-        final grow = smooth(.8, pop, x);
-        final r = grow * 14 * (.86 + .14 * breath);
-        if (r > 1) {
-          final o = Offset(6 + r * .72, -74 + r * .5);
-          c.drawCircle(
-            o,
-            r,
-            Paint()
-              ..shader = ui.Gradient.radial(
-                o,
-                r,
-                const [Color(0x22DFF4FF), Color(0x66CBEAFF), Color(0xCCFFFFFF)],
-                [0, .78, 1],
-              ),
-          );
-          c.drawCircle(
-            o + Offset(-r * .35, -r * .38),
-            r * .18,
-            Paint()..color = const Color(0xEEFFFFFF),
-          );
-        }
-      } else if (x >= pop && x < pop + .3) {
-        final k = (x - pop) / .3;
-        for (var i = 0; i < 7; i++) {
-          final a = i * math.pi * 2 / 7;
-          final d = Offset(math.cos(a), math.sin(a));
-          c.drawLine(
-            const Offset(16, -67) + d * (13 + k * 7),
-            const Offset(16, -67) + d * (16 + k * 9),
-            Paint()
-              ..strokeWidth = 2
-              ..strokeCap = StrokeCap.round
-              ..color = Color.fromRGBO(240, 250, 255, 1 - k),
-          );
-        }
-      }
-    },
-  );
-  if (jolt < .3) {
-    for (var i = 0; i < 3; i++) {
-      final k = (t * .22 + i / 3) % 1;
-      final s = 5 + k * 7;
-      final at = Offset(46 + k * 24 + math.sin(k * 7) * 5, -108 - k * 48);
-      c.drawPath(
-        Path()
-          ..moveTo(at.dx, at.dy)
-          ..relativeLineTo(s, 0)
-          ..relativeLineTo(-s, s)
-          ..relativeLineTo(s, 0),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.6
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round
-          ..color = Color.fromRGBO(255, 255, 255, pulse(0, 1, k, .25) * .9),
-      );
-    }
-  }
-}
-
-void _nightCap(Canvas c) => Sprite.of(
-  'nightcap',
-  const Rect.fromLTRB(-26, -140, 54, -92),
-  _drawNightCap,
-).draw(c);
-
-void _drawNightCap(Canvas c) {
-  const cloth = Color(0xFF6C6BA8), shade = Color(0xFF4B4A80);
-  const line = Color(0xFF34345E);
+/// 풀숲에서 튀어나와 날아가는 모습.
+void paintFlyingFrog(Canvas c, FrogId id) {
   c.save();
-  c.translate(1, -21);
-  c.scale(.82);
-  const tip = Offset(46, -106);
-  final cap = Path()
-    ..moveTo(-19, -100)
-    ..cubicTo(-16, -128, 14, -138, 32, -128)
-    ..quadraticBezierTo(44, -122, tip.dx, tip.dy)
-    ..quadraticBezierTo(34, -116, 24, -116)
-    ..quadraticBezierTo(19, -110, 19, -100)
-    ..close();
-  c.drawPath(
-    cap,
-    Paint()
-      ..shader = ui.Gradient.linear(
-        const Offset(-10, -130),
-        const Offset(26, -100),
-        const [cloth, shade],
-      ),
-  );
-  c.save();
-  c.clipPath(cap);
-  for (final (x, y) in [
-    (-6.0, -116.0),
-    (9.0, -124.0),
-    (8.0, -108.0),
-    (28.0, -122.0),
-  ]) {
-    c.drawCircle(Offset(x, y), 2.1, Paint()..color = const Color(0xFFFBE7A1));
-  }
-  c.restore();
-  final stroke = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 2
-    ..strokeJoin = StrokeJoin.round
-    ..color = line;
-  c.drawPath(cap, stroke);
-  final cuff = RRect.fromRectAndRadius(
-    const Rect.fromLTRB(-22, -105, 22, -96),
-    const Radius.circular(5),
-  );
-  c.drawRRect(cuff, Paint()..color = const Color(0xFFF6F0E2));
-  c.drawRRect(cuff, stroke);
-  c.drawCircle(tip, 6, Paint()..color = const Color(0xFFF6F0E2));
-  c.drawCircle(tip, 6, stroke);
-  c.restore();
-}
-
-// ── 연잎 쓴 개구리: 부끄러우면 푹 눌러쓴다 ─────────────────────
-
-void _lotus(Canvas c, double t, double spring, double croak, double tapped) {
-  const cycle = 15.0;
-  final x = t % cycle;
-  final hide = math.max(pulse(8, 11.6, x, .4), pulse(.7, 2.6, tapped, .35));
-  final peek = math.max(pulse(9.7, 10.9, x, .25), pulse(1.7, 2.4, tapped, .2));
-  final down = hide * (1 - peek * .42);
-  final lid = blinkAt(t, 3);
-  final pose = FrogPose(
-    squash: _breath(t, 1.5) + spring + down * .09,
-    headDy: down * 5,
-    headTilt: math.sin(t * .6) * .035,
-    armLift: hide,
-    look: peek > .1
-        ? Offset(math.sin(t * 3) * .9, .1)
-        : Offset(math.sin(t * .5) * .7, .15),
-    lidLeft: lid,
-    lidRight: lid,
-    mouth: croak > .2 ? Mouth.open : Mouth.smile,
-    gape: croak,
-    throat: croak,
-    blush: .55 + hide * .4,
-  );
-  FrogBody(frogSkins[FrogId.lotus]!).paint(
-    c,
-    pose,
-    hat: (c) => _leafHat(c, down, math.sin(t * .9) * .05, drop: t),
-  );
-}
-
-void _leafHat(Canvas c, double down, double sway, {double? drop}) {
-  c.save();
-  c.translate(0, -124 + down * 28);
-  c.rotate(sway);
-  c.scale(1, 1 - down * .08);
-  Sprite.of(
-    'leafhat',
-    const Rect.fromLTRB(-70, -52, 70, 24),
-    _drawLeafHat,
-  ).draw(c);
-  if (drop != null) _drop(c, drop);
-  c.restore();
-}
-
-void _drawLeafHat(Canvas c) {
-  const line = Color(0xFF2C5E40);
-  final rim = Path()..moveTo(-66, 7);
-  // 물결치는 잎 가장자리
-  for (var i = 0; i < 6; i++) {
-    final x = -66 + i * 22.0;
-    rim.quadraticBezierTo(
-      x + 11,
-      i.isEven ? 18 : 10,
-      x + 22,
-      7 + (i == 5 ? 0 : 3),
-    );
-  }
-  rim
-    ..cubicTo(60, -22, 30, -33, 0, -34)
-    ..cubicTo(-30, -33, -60, -22, -66, 7)
-    ..close();
-  c.drawPath(
-    rim,
-    Paint()
-      ..shader = ui.Gradient.radial(
-        const Offset(-16, -26),
-        84,
-        const [Color(0xFFB5DD7A), Color(0xFF6DB262), Color(0xFF3A8353)],
-        [0, .5, 1],
-      ),
-  );
-  c.save();
-  c.clipPath(rim);
-  final vein = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 1.4
-    ..color = const Color(0x88D9F0A6);
-  for (var i = 0; i < 9; i++) {
-    final a = math.pi * (i + .5) / 9;
-    c.drawPath(
-      Path()
-        ..moveTo(0, -29)
-        ..quadraticBezierTo(
-          -math.cos(a) * 34,
-          -26,
-          -math.cos(a) * 74,
-          -10 + math.sin(a) * 28,
-        ),
-      vein,
-    );
-  }
-  c.restore();
-  c.drawPath(
-    rim,
-    Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.1
-      ..strokeJoin = StrokeJoin.round
-      ..color = line,
-  );
-  // 꼭지
-  final stem = Path()
-    ..moveTo(0, -32)
-    ..quadraticBezierTo(1, -42, 8, -45);
-  final sp = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeCap = StrokeCap.round;
-  c.drawPath(
-    stem,
-    sp
-      ..strokeWidth = 7.5
-      ..color = line,
-  );
-  c.drawPath(
-    stem,
-    sp
-      ..strokeWidth = 4
-      ..color = const Color(0xFF86C26A),
-  );
-}
-
-void _drop(Canvas c, double t) {
-  // 잎 위를 구르다 떨어지는 물방울
-  final k = (t * .16) % 1;
-  final roll = smooth(.25, .72, k);
-  final fall = smooth(.72, .9, k);
-  final at = Offset(
-    lerp(-8, -58, roll) - fall * 3,
-    lerp(-27, 3, roll * roll) + fall * fall * 62,
-  );
-  final alpha = pulse(0, .92, k, .06);
-  c.drawOval(
-    Rect.fromCenter(center: at, width: 8.5, height: 7 + fall * 4),
-    Paint()..color = Color.fromRGBO(214, 244, 255, .85 * alpha),
-  );
-  c.drawCircle(
-    at + const Offset(-1.6, -1.4),
-    1.4,
-    Paint()..color = Color.fromRGBO(255, 255, 255, alpha),
-  );
-}
-
-// ── 귤 얹은 개구리: 반신욕 ────────────────────────────────────
-
-void _tangerine(Canvas c, double t, double croak) {
-  const cycle = 12.0, line = -39.0;
-  final x = t % cycle;
-  final bob = math.sin(t * 1.3) * 1.6;
-  final slip = pulse(6, 9.6, x, .8);
-  final tilt = math.sin(t * .7) * .03 + slip * math.sin((x - 6) * 2.6) * .13;
-  final alarm = pulse(6.4, 9.2, x, .2);
-  final pose = FrogPose(
-    squash: math.sin(t * 1.1) * .01,
-    headTilt: tilt,
-    lidLeft: 1 - alarm,
-    lidRight: 1 - alarm,
-    happy: true,
-    look: Offset(tilt * 6, -1),
-    mouth: croak > .2 ? Mouth.open : (alarm > .4 ? Mouth.tiny : Mouth.smile),
-    gape: croak,
-    throat: croak,
-    blush: .95,
-  );
-  final body = FrogBody(frogSkins[FrogId.tangerine]!);
-  void frog(Canvas c) => body.paint(
-    c,
-    pose,
-    hat: (c) => _fruit(c, -tilt * 1.6 + slip * math.sin(x * 5) * .05),
-  );
-
-  c.save();
-  c.translate(0, 32 + bob);
-  // 물 밑으로 비쳐 보이는 몸
-  c.saveLayer(
-    const Rect.fromLTRB(-70, line, 70, 12),
-    Paint()..color = const Color(0x50FFFFFF),
-  );
-  c.clipRect(const Rect.fromLTRB(-70, line, 70, 12));
-  frog(c);
-  c.restore();
-  c.save();
-  c.clipRect(const Rect.fromLTRB(-90, -220, 90, line));
-  frog(c);
-  c.restore();
-  c.restore();
-
-  // 몸을 두른 물결
-  for (var i = 0; i < 3; i++) {
-    final k = (t * .24 + i / 3) % 1;
-    c.drawOval(
-      Rect.fromCenter(
-        center: Offset(0, line + 33),
-        width: 88 + k * 62,
-        height: 20 + k * 20,
-      ),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2 * (1 - k) + .5
-        ..color = Color.fromRGBO(255, 255, 255, .55 * (1 - k)),
-    );
-  }
-  // 김
-  for (var i = 0; i < 5; i++) {
-    final k = (t * .13 + i / 5) % 1;
-    final at = Offset((i - 2) * 25 + math.sin(t * .8 + i * 2) * 7, -8 - k * 96);
-    final r = 9 + k * 15;
-    paintGlow(
-      c,
-      at,
-      r,
-      r,
-      const Color(0xFFFFFFFF),
-      alpha: .3 * pulse(0, 1, k, .35),
-    );
-  }
-}
-
-void _fruit(Canvas c, double roll) {
-  Sprite.of(
-    'towel',
-    const Rect.fromLTRB(-22, -111, 22, -94),
-    _drawTowel,
-  ).draw(c);
-  c.save();
-  c.translate(roll * 26, -121);
-  c.rotate(roll);
-  Sprite.of('fruit', const Rect.fromLTRB(-20, -28, 24, 18), _drawFruit).draw(c);
-  c.restore();
-}
-
-void _drawTowel(Canvas c) {
-  // 이마에 접어 올린 수건
-  final towel = RRect.fromRectAndRadius(
-    const Rect.fromLTRB(-19, -108, 19, -97),
-    const Radius.circular(4),
-  );
-  final stroke = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 2
-    ..color = const Color(0xFF8C7A5B);
-  c.drawRRect(towel, Paint()..color = const Color(0xFFFFFBF0));
-  c.drawLine(
-    const Offset(-12, -106),
-    const Offset(-12, -99),
-    Paint()
-      ..strokeWidth = 3
-      ..color = const Color(0xFFEFA0A0),
-  );
-  c.drawRRect(towel, stroke);
-}
-
-void _drawFruit(Canvas c) {
-  final stroke = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 2;
-  final r = Rect.fromCenter(center: Offset.zero, width: 34, height: 28);
-  c.drawOval(
-    r,
-    Paint()
-      ..shader = ui.Gradient.radial(
-        const Offset(-5, -7),
-        25,
-        const [Color(0xFFFFCB62), Color(0xFFFB9A2F), Color(0xFFDD6E1C)],
-        [0, .5, 1],
-      ),
-  );
-  for (var i = 0; i < 11; i++) {
-    c.drawCircle(
-      Offset((hash(i) - .5) * 25, (hash(i + 40) - .3) * 17),
-      .75,
-      Paint()..color = const Color(0x66B9520F),
-    );
-  }
-  c.drawOval(r, stroke..color = const Color(0xFF9A4A16));
-  c.drawOval(
-    Rect.fromCenter(center: const Offset(-7, -7), width: 8, height: 4.5),
-    Paint()..color = const Color(0x99FFFFFF),
-  );
-  final leaf = Path()
-    ..moveTo(1, -13)
-    ..quadraticBezierTo(7, -25, 19, -20)
-    ..quadraticBezierTo(14, -11, 1, -13)
-    ..close();
-  c.drawPath(leaf, Paint()..color = const Color(0xFF69AC4B));
-  c.drawPath(leaf, stroke..color = const Color(0xFF2F5F31));
-}
-
-// ── 낚시하는 개구리: 대부분 장화 ───────────────────────────────
-
-enum _Catch { boot, fish }
-
-void _fishing(Canvas c, double t, double spring, double croak) {
-  const cycle = 17.0, bite = 8.5, pull = 9.8, show = 10.5, release = 14.6;
-  final n = (t / cycle).floor();
-  final x = t % cycle;
-  final loot = n % 3 == 1 ? _Catch.fish : _Catch.boot;
-  final biting = pulse(bite, pull, x, .1);
-  final up = smooth(pull, show, x) * (1 - smooth(release, release + .9, x));
-  final shown = x > show - .2 && x < release;
-  final proud = shown && loot == _Catch.fish;
-  final gloom = shown && loot == _Catch.boot;
-
-  const hand = Offset(33, -46);
-  final angle = lerp(-.62, -1.12, up) - biting * .06 * math.sin(t * 34);
-  final tip = hand + Offset(math.cos(angle), math.sin(angle)) * 92;
-  final rest = Offset(118, 6 + math.sin(t * 1.8) * 1.6 + biting * 7);
-  final dangle = tip + Offset(math.sin(t * 2.4) * 4, 47);
-  final hook = Offset.lerp(rest, dangle, up)!;
-
-  final lid = blinkAt(t, 9);
-  final pose = FrogPose(
-    squash: _breath(t) + spring - up * .02,
-    headTilt: gloom ? -.06 : math.sin(t * .5) * .02,
-    armLift: 1,
-    look: Offset.lerp(
-      const Offset(.8, .6),
-      Offset((dangle.dx) / 90, (dangle.dy + 99) / 60),
-      up,
-    )!,
-    lidLeft: proud ? 1 : math.max(lid, gloom ? .5 : .0),
-    lidRight: proud ? 1 : math.max(lid, gloom ? .5 : .0),
-    happy: proud,
-    wide: biting * .9,
-    mouth: croak > .2
-        ? Mouth.open
-        : proud
-        ? Mouth.grin
-        : gloom
-        ? Mouth.flat
-        : biting > .3
-        ? Mouth.tiny
-        : Mouth.smile,
-    gape: croak > .2 ? croak : 1,
-    throat: croak,
-    blush: proud ? .9 : .45,
-  );
-
-  FrogBody(frogSkins[FrogId.fishing]!).paint(c, pose, hat: _strawHat);
-
-  // 낚싯대와 줄
-  final butt = hand - Offset(math.cos(angle), math.sin(angle)) * 16;
-  final bend = Offset.lerp(hand, tip, .6)! + Offset(-up * 7, -4 - up * 5);
-  final rod = Path()
-    ..moveTo(butt.dx, butt.dy)
-    ..quadraticBezierTo(bend.dx, bend.dy, tip.dx, tip.dy);
-  final p = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeCap = StrokeCap.round;
-  c.drawPath(
-    rod,
-    p
-      ..strokeWidth = 5.6
-      ..color = const Color(0xFF5B3A22),
-  );
-  c.drawPath(
-    rod,
-    p
-      ..strokeWidth = 2.8
-      ..color = const Color(0xFFC68B4E),
-  );
-  final slack = (1 - up) * (1 - biting) * 13;
-  c.drawPath(
-    Path()
-      ..moveTo(tip.dx, tip.dy)
-      ..quadraticBezierTo(
-        (tip.dx + hook.dx) / 2 + slack,
-        (tip.dy + hook.dy) / 2 + slack,
-        hook.dx,
-        hook.dy - 7,
-      ),
-    p
-      ..strokeWidth = 1.1
-      ..color = const Color(0xCCFFFFFF),
-  );
-  // 앞발이 낚싯대를 쥔다
-  final skin = frogSkins[FrogId.fishing]!;
-  c.drawCircle(hand, 7, Paint()..color = skin.line);
-  c.drawCircle(hand, 5, Paint()..color = skin.light);
-
-  if (up < .5) {
-    for (var i = 0; i < 2; i++) {
-      final k = (t * (biting > .2 ? 1.6 : .35) + i / 2) % 1;
-      c.drawOval(
-        Rect.fromCenter(
-          center: const Offset(118, 10),
-          width: 10 + k * 34,
-          height: 4 + k * 12,
-        ),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5
-          ..color = Color.fromRGBO(255, 255, 255, .6 * (1 - k)),
-      );
-    }
-  }
-  if (up > .25 && x < release) {
-    c.save();
-    c.translate(hook.dx, hook.dy);
-    c.rotate(math.sin(t * 2.4) * .14);
-    loot == _Catch.boot ? _boot(c, t) : _fish(c, t);
-    c.restore();
+  if (id == FrogId.kid) {
+    kidSprite(blink: false, jumping: true).draw(c, -8, -12);
   } else {
-    c.drawCircle(hook, 5.6, Paint()..color = const Color(0xFFFFFFFF));
-    c.drawArc(
-      Rect.fromCircle(center: hook, radius: 5.6),
-      math.pi,
-      math.pi,
-      true,
-      Paint()..color = const Color(0xFFE5543F),
-    );
-    c.drawCircle(
-      hook,
-      5.6,
-      p
-        ..strokeWidth = 1.5
-        ..color = const Color(0xFF6E2A24),
-    );
+    c.translate(-widthOf(id) / 2, -frogH.toDouble());
+    bodySprite(id, jumping: true).draw(c, 0, headH);
+    headSprite(id, Eyes.wide).draw(c, 0, 0);
+    prop('mouth', openMouth).draw(c, widthOf(id) ~/ 2 - 3, 7);
+    paintHat(c, id, 0);
   }
-}
-
-void _strawHat(Canvas c) => Sprite.of(
-  'strawhat',
-  const Rect.fromLTRB(-50, -146, 50, -104),
-  _drawStrawHat,
-).draw(c);
-
-void _drawStrawHat(Canvas c) {
-  c.save();
-  c.translate(0, -11);
-  final stroke = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 2
-    ..strokeJoin = StrokeJoin.round
-    ..color = const Color(0xFF7A5428);
-  final brim = Rect.fromCenter(
-    center: const Offset(0, -109),
-    width: 92,
-    height: 23,
-  );
-  final straw = Paint()
-    ..shader = ui.Gradient.linear(
-      const Offset(-30, -140),
-      const Offset(30, -98),
-      const [Color(0xFFFFE9A6), Color(0xFFD9A850)],
-    );
-  c.drawOval(brim, straw);
-  c.drawOval(brim, stroke);
-  final crown = Path()
-    ..moveTo(-24, -111)
-    ..cubicTo(-23, -139, 23, -139, 24, -111)
-    ..quadraticBezierTo(0, -103, -24, -111)
-    ..close();
-  c.drawPath(crown, straw);
-  c.save();
-  c.clipPath(crown);
-  final weave = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 1
-    ..color = const Color(0x55906224);
-  for (var i = 0; i < 4; i++) {
-    c.drawPath(
-      Path()
-        ..moveTo(-26, -120.0 - i * 5)
-        ..quadraticBezierTo(0, -113.0 - i * 5, 26, -120.0 - i * 5),
-      weave,
-    );
-  }
-  c.drawPath(
-    Path()
-      ..moveTo(-26, -114)
-      ..quadraticBezierTo(0, -106, 26, -114),
-    Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 7
-      ..color = const Color(0xFFD65B4A),
-  );
-  c.restore();
-  c.drawPath(crown, stroke);
   c.restore();
 }
 
-void _boot(Canvas c, double t) {
-  Sprite.of('boot', const Rect.fromLTRB(-14, -11, 30, 36), _drawBoot).draw(c);
-  final k = (t * 1.1) % 1;
-  c.drawOval(
-    Rect.fromCenter(center: Offset(-6, 37 + k * k * 34), width: 3.4, height: 5),
-    Paint()..color = Color.fromRGBO(214, 244, 255, 1 - k),
-  );
+/// 풀숲 위로 빼꼼 내민 머리.
+void paintPeekingHead(Canvas c, FrogId id, double t) {
+  final blink = t % 3.1 < .2;
+  if (id == FrogId.kid) {
+    kidSprite(blink: blink, jumping: false).draw(c, -8, 2);
+    return;
+  }
+  final look = (t * .7).floor() % 3;
+  headSprite(
+          id,
+          blink
+              ? Eyes.blink
+              : const [Eyes.left, Eyes.dots, Eyes.right][look])
+      .draw(c, -widthOf(id) ~/ 2, 0);
 }
 
-void _drawBoot(Canvas c) {
-  const line = Color(0xFF3B2B2B);
-  final boot = Path()
-    ..moveTo(-9, -5)
-    ..lineTo(9, -5)
-    ..lineTo(9, 16)
-    ..cubicTo(14, 19, 26, 18, 26, 28)
-    ..lineTo(26, 32)
-    ..lineTo(-10, 32)
-    ..close();
-  c.drawPath(
-    boot,
-    Paint()
-      ..shader = ui.Gradient.linear(
-        const Offset(-9, 0),
-        const Offset(20, 32),
-        const [Color(0xFFD9705A), Color(0xFF8E3A3C)],
-      ),
-  );
-  c.drawRect(const Rect.fromLTRB(-11, 29, 27, 33), Paint()..color = line);
-  c.drawRect(
-    const Rect.fromLTRB(-10.5, -8, 10.5, -1),
-    Paint()..color = const Color(0xFFF1D9B4),
-  );
-  final p = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 2
-    ..strokeJoin = StrokeJoin.round
-    ..color = line;
-  c.drawPath(boot, p);
-  c.drawRect(const Rect.fromLTRB(-10.5, -8, 10.5, -1), p);
+/// 벚꽃 한 송이.
+Sprite get _sakura => Sprite.of('sakura', 13, 13, (d) {
+      for (var i = 0; i < 5; i++) {
+        final a = -math.pi / 2 + i * math.pi * 2 / 5;
+        d.blob(6.5 + math.cos(a) * 3, 6.5 + math.sin(a) * 3, 2.4, 2.4, 0xF9A8C0);
+        d.blob(6.5 + math.cos(a) * 2.6, 6.5 + math.sin(a) * 2.6, 1.4, 1.4,
+            0xFFD3DF);
+      }
+      d.blob(6.5, 6.5, 1.3, 1.3, 0xF7CB52);
+      d.outline(ink);
+    });
+
+/// 머리에 얹는 것. (이름, 그림, 왼쪽 칸, 위쪽 칸)
+const _hats = <FrogId, (String, List<String>, int, int)>{
+  FrogId.sleepy: ('nightcap', nightcap, 8, -3),
+  FrogId.lotus: ('leafhat', leafHat, -2, -9),
+  FrogId.tangerine: ('orange', orange, 11, -5),
+  FrogId.fishing: ('straw', strawHat, 8, -3),
+  FrogId.umbrella: ('umbrella', umbrella, 0, -12),
+  FrogId.moss: ('mosstuft', mossTuft, 10, -3),
+  FrogId.mushroom: ('mushroom', mushroomCap, 2, -5),
+  FrogId.drop: ('droplet', droplet, 12, -1),
+  FrogId.bee: ('antennae', antennae, 10, -2),
+  FrogId.firefly: ('antennae', antennae, 10, -2),
+  FrogId.snowman: ('tophat', topHat, 9, -2),
+  FrogId.moon: ('crescent', crescent, 12, -4),
+};
+
+void paintHat(Canvas c, FrogId id, int dy) {
+  if (_hats[id] case (final name, final art, final x, final y)) {
+    prop(name, art).draw(c, x, y + dy);
+  }
+  if (id == FrogId.blossom) _sakura.draw(c, 17, -5 + dy);
+  if (id == FrogId.snowman) prop('carrot', carrot).draw(c, 13, 5 + dy);
+  if (id == FrogId.grandpa) {
+    prop('beard', beard).draw(c, 7, 9 + dy);
+    prop('brow', brow).draw(c, 2, 1 + dy);
+    prop('brow', brow).draw(c, 22, 1 + dy);
+  }
 }
 
-void _fish(Canvas c, double t) {
-  final wag = math.sin(t * 13) * 4;
-  final fish = Path()
-    ..moveTo(0, -7)
-    ..cubicTo(13, 2, 11, 18, 2, 27)
-    ..lineTo(9 + wag, 38)
-    ..lineTo(-9 + wag, 38)
-    ..lineTo(-2, 27)
-    ..cubicTo(-11, 18, -13, 2, 0, -7)
-    ..close();
-  c.drawPath(
-    fish,
-    Paint()
-      ..shader = ui.Gradient.linear(
-        const Offset(-10, 0),
-        const Offset(10, 0),
-        const [Color(0xFFFFF3E3), Color(0xFFF79A5C)],
-      ),
-  );
-  c.drawPath(
-    fish,
-    Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.9
-      ..strokeJoin = StrokeJoin.round
-      ..color = const Color(0xFF7A3E25),
-  );
-  c.drawCircle(
-    const Offset(3.5, 3),
-    1.8,
-    Paint()..color = const Color(0xFF2B2320),
-  );
+class _Act {
+  _Act(this.c, this.id, this.t, this.tapped, this.night)
+      : mid = widthOf(id) ~/ 2;
+
+  final Canvas c;
+  final FrogId id;
+  final double t, tapped, night;
+
+  /// 몸 가운데 칸.
+  final int mid;
+
+  /// 눌리면 폴짝, 입을 벌려 개굴.
+  int get hop => tapped < .5 ? (math.sin(tapped / .5 * math.pi) * 7).round() : 0;
+  bool get croaking => tapped < .9;
+  bool get blinking {
+    final n = (t / 3.7).floor();
+    final x = t - n * 3.7 - hash(n * 7 + id.index) * 2.5;
+    return x > 0 && x < .16 || hash(n + id.index) > .7 && x > .32 && x < .46;
+  }
+
+  /// 숨쉬기: 머리가 한 칸 내려갔다 올라온다.
+  int breath([double period = 1.9]) => t % period < period * .45 ? 1 : 0;
+
+  /// 흔한 눈: 가끔 두리번거리고 깜빡인다.
+  Eyes get idleEyes {
+    if (blinking) return Eyes.blink;
+    return switch ((t * .35 + id.index * .4).floor() % 5) {
+      1 => Eyes.left,
+      3 => Eyes.right,
+      _ => Eyes.dots,
+    };
+  }
+
+  /// 몸통과 머리와 모자를 그리고, 머리가 옮겨진 칸 수를 돌려준다.
+  int frog(
+      {required Eyes eyes,
+      int? headDy,
+      int lift = 0,
+      int hatDy = 0,
+      bool hat = true}) {
+    final dy = -hop - lift;
+    final head = dy + (hop > 0 ? 0 : (headDy ?? breath()));
+    bodySprite(id, jumping: hop > 2).draw(c, 0, headH + dy);
+    headSprite(id, eyes).draw(c, 0, head);
+    if (croaking) prop('mouth', openMouth).draw(c, mid - 3, 7 + head);
+    if (hat) paintHat(c, id, head + hatDy);
+    return head;
+  }
+
+  // 청개구리: 날벌레를 좇다가 혀를 쏙
+  void tree() {
+    const cycle = 12.0, snap = 8.4;
+    final x = t % cycle;
+    final near = 1 - smooth(1, 3, x);
+    final calm = 1 - smooth(snap - 1.2, snap - .3, x) * .8;
+    final fx = 36 + math.cos(x * 2) * 9 * calm + near * 34;
+    final fy = -4 + math.sin(x * 2.9) * 6 * calm - near * 24;
+    final flying = x > .8 && x < snap + .16;
+    final licking = x > snap && x < snap + .32;
+    final happy = x > snap + .4 && x < snap + 2;
+    frog(
+      eyes: happy
+          ? Eyes.happy
+          : x > snap - .7 && x <= snap + .4
+              ? Eyes.wide
+              : blinking
+                  ? Eyes.blink
+                  : flying
+                      ? Eyes.right
+                      : Eyes.dots,
+      headDy: happy ? (x * 6).floor() % 2 : null,
+    );
+    if (licking) {
+      const from = Offset(17, 8);
+      final reach = x < snap + .16 ? 1.0 : .5;
+      final tip = Offset.lerp(from, Offset(fx, fy), reach)!;
+      final n = math.max((tip.dx - from.dx).abs(), (tip.dy - from.dy).abs());
+      for (var i = 0; i <= n; i++) {
+        final p = Offset.lerp(from, tip, i / n)!;
+        box(c, p.dx - 1, p.dy - 1, 4, 4, ink);
+      }
+      for (var i = 0; i <= n; i++) {
+        final p = Offset.lerp(from, tip, i / n)!;
+        box(c, p.dx, p.dy, 2, 2, 0xF58A9A);
+      }
+    }
+    if (flying) {
+      box(c, fx, fy, 2, 1, ink);
+      final up = (t * 12).floor().isEven ? -1 : 0;
+      box(c, fx - 1, fy + up, 1, 1, 0xFFFFFF);
+      box(c, fx + 2, fy + up, 1, 1, 0xFFFFFF);
+    }
+  }
+
+  // 졸린 개구리: 콧방울이 부풀다 터진다
+  void sleepy() {
+    const cycle = 10.0, pop = 8.0;
+    final x = t % cycle;
+    final awake = x > pop && x < pop + 1.2 || tapped < 1.4;
+    final nod = awake ? -1 : (x / pop * 2).floor().clamp(0, 2);
+    final slow = t % 2.6 < 1.3 ? 1 : 0;
+    bodySprite(id).draw(c, 0, headH);
+    headSprite(id, awake ? Eyes.half : Eyes.asleep)
+        .draw(c, 0, awake ? 0 : math.max(nod, slow));
+    final head = awake ? 0 : math.max(nod, slow);
+    paintHat(c, id, head);
+    if (x < pop && tapped > 1.4) {
+      final r = (x / pop * 4 + slow * .6).round();
+      if (r > 0) _bubble(18 + r, 7 + head + r ~/ 2, r);
+    } else if (x > pop && x < pop + .3) {
+      for (final (dx, dy) in const [
+        (-5, 0), (5, 0), (0, -5), (0, 5), (-4, -4), (4, -4), (4, 4), (-4, 4),
+      ]) {
+        box(c, 22 + dx, 9 + dy, 1, 1, 0xFFFFFF);
+      }
+    }
+    if (awake) return;
+    for (var i = 0; i < 2; i++) {
+      final k = (t * .24 + i / 2) % 1;
+      final big = k > .5;
+      Sprite.art(('z', big), big ? _bigZ : _smallZ, const {'w': 0x5E6FB0})
+          .draw(c, 31 + k * 9 + (k * 6).floor() % 2, -4 - k * 18,
+              alpha: k > .88 ? .5 : 1);
+    }
+  }
+
+  static const _smallZ = ['wwww', '..w.', '.w..', 'wwww'];
+  static const _bigZ = ['wwwww', '...w.', '..w..', '.w...', 'wwwww'];
+
+  void _bubble(int x, int y, int r) => Sprite.of(('bubble', r), 13, 13, (d) {
+        d.blob(6.5, 6.5, r + .5, r + .5, 0xD9F1F8, 0x7FB1C8);
+        if (r > 1) d.set(6 - r ~/ 2, 6 - r ~/ 2, 0xFFFFFF);
+      }, ox: 6, oy: 6).draw(c, x, y);
+
+  // 연잎 쓴 개구리: 부끄러우면 푹 눌러쓴다
+  void lotus() {
+    final x = t % 13;
+    final shy = x > 7 && x < 11 || tapped > .6 && tapped < 2.4;
+    final peek = x > 9 && x < 10.2 || tapped > 1.5 && tapped < 2.2;
+    final down = !shy ? 0 : peek ? 2 : 5;
+    frog(
+      eyes: peek
+          ? ((t * 2.5).floor().isEven ? Eyes.left : Eyes.right)
+          : blinking
+              ? Eyes.blink
+              : Eyes.dots,
+      headDy: shy ? 2 : null,
+      hatDy: down,
+    );
+    // 잎끝에서 똑 떨어지는 물방울
+    final k = (t * .3) % 1;
+    if (!shy && k > .5) {
+      final fall = (k - .5) * 2;
+      box(c, 0, 2 + fall * fall * 16, 1, 2, 0xE4F8FF);
+    }
+  }
+
+  // 귤 얹은 개구리: 반신욕
+  void tangerine() {
+    final x = t % 11;
+    final bob = 8 + (t % 2.4 < 1.2 ? 1 : 0);
+    final slip = x > 5.5 && x < 8.8;
+    final roll = slip ? (math.sin((x - 5.5) * 3.8) * 3).round() : 0;
+    // 물에 비친 턱
+    Sprite.of('soak', 40, 8, (d) {
+      d.blob(20, 3, 15, 3, 0xB9D8BE);
+    }, ox: 5).draw(c, 0, 17);
+    c.save();
+    c.clipRect(const Rect.fromLTWH(-20, -40, 80, 59), doAntiAlias: false);
+    headSprite(id, slip ? Eyes.wide : Eyes.happy).draw(c, 0, bob);
+    if (croaking) prop('mouth', openMouth).draw(c, 12, 6 + bob);
+    c.restore();
+    prop('orange', orange).draw(c, 11 + roll, -5 + bob - (roll.abs() == 3 ? 1 : 0));
+    // 물결
+    final wide = (t * 1.2).floor() % 3;
+    box(c, -3 - wide, 18, 6, 1, 0xEAFBF6);
+    box(c, 27 + wide, 18, 6, 1, 0xEAFBF6);
+    box(c, 3, 21 + (wide == 1 ? 1 : 0), 24, 1, 0xC3EAE4);
+    // 김
+    for (var i = 0; i < 4; i++) {
+      final k = (t * .2 + i / 4) % 1;
+      final sway = (k * 5 + i).floor().isEven ? 0 : 1;
+      if (k < .85) {
+        box(c, -2 + i * 11 + sway, 12 - k * 22, k > .4 ? 2 : 1, 2, 0xFFFFFF,
+            .75 - k * .6);
+      }
+    }
+  }
+
+  // 낚시하는 개구리: 대부분 장화
+  void fishing() {
+    const cycle = 16.0, bite = 8.0, pull = 9.4, release = 14.2;
+    final n = (t / cycle).floor();
+    final x = t % cycle;
+    final biting = x > bite && x < pull;
+    final up = x > pull && x < release;
+    final lucky = n % 3 == 1;
+    final head = hop > 0 ? -hop : breath();
+    frog(
+      eyes: up
+          ? (lucky ? Eyes.happy : Eyes.meh)
+          : biting
+              ? Eyes.wide
+              : blinking
+                  ? Eyes.blink
+                  : Eyes.right,
+    );
+    if (up && lucky && !croaking) prop('mouth', openMouth).draw(c, 12, 7 + head);
+    // 낚싯대
+    final dy = -hop + (biting && (t * 12).floor().isEven ? 1 : 0);
+    const len = 17;
+    final rise = up ? 1.35 : .8;
+    for (var i = 0; i < len; i++) {
+      final ry = 12 - (i * rise).round() + dy;
+      final tall = up ? 2 : 1;
+      box(c, 26 + i, ry - tall + 1, 1, tall, 0x9A6840);
+      box(c, 27 + i, ry - tall + 1, 1, tall, 0x6B4229);
+    }
+    final tipY = 12 - ((len - 1) * rise).round() + dy;
+    final endY = up ? tipY + 11 : 17 + (biting ? 1 : 0);
+    box(c, 44, tipY, 1, endY - tipY, 0xFFFFFF);
+    if (up) {
+      final swing = (t * 2).floor().isEven ? 0 : 1;
+      if (lucky) {
+        prop('fish', fish).draw(c, 41 + swing, endY);
+      } else {
+        prop('boot', boot).draw(c, 41 + swing, endY);
+        final k = (t * 1.3) % 1;
+        box(c, 43, endY + 8 + k * 9, 1, 1, 0xE4F8FF);
+      }
+    } else {
+      final sink = biting && (t * 8).floor().isEven ? 1 : 0;
+      box(c, 43, endY + sink, 3, 1, 0xE0695A);
+      if (sink == 0) box(c, 43, endY + 1, 3, 1, 0xFFFFFF);
+      final wide = biting ? 5 : 2 + (t * 1.5).floor() % 2;
+      box(c, 43 - wide - 1, endY + 2, wide, 1, 0xEAFBF6);
+      box(c, 47, endY + 2, wide, 1, 0xEAFBF6);
+    }
+  }
+
+  // ── 여기부터 한 화면에 다섯 마리씩 늘어나는 식구들 ──
+
+  /// [every]초마다 [length]초 동안 참.
+  bool during(double every, double length, [double from = 0]) {
+    final x = t % every;
+    return x >= from && x < from + length;
+  }
+
+  void _note(double phase, int x, int y) {
+    final k = (t * .4 + phase) % 1;
+    if (k > .85) return;
+    prop('note', note)
+        .draw(c, x + (k * 6).floor() % 2 + k * 6, y - k * 16);
+  }
+
+  void _drip(int x, int y, int fall, double phase, int color) {
+    final k = (t * .6 + phase) % 1;
+    box(c, x, y + k * k * fall, 1, k > .15 ? 2 : 1, color);
+  }
+
+  void _spark(int x, int y, double phase, [int color = 0xFFFFFF]) {
+    final k = (t * .6 + phase) % 1;
+    if (k > .5) return;
+    if (k > .15 && k < .35) {
+      box(c, x - 1, y, 3, 1, color);
+      box(c, x, y - 1, 1, 3, color);
+    } else {
+      box(c, x, y, 1, 1, color);
+    }
+  }
+
+  // 참개구리: 볼을 부풀려 한 음으로 열창
+  void pond() {
+    final singing = during(8, 4, 2);
+    final puff = singing && (t * 2.5).floor().isEven;
+    final head = frog(eyes: singing ? Eyes.happy : idleEyes, headDy: puff ? 0 : null);
+    if (puff && !croaking) {
+      Sprite.of('puff', 16, 11, (d) => d.blob(8, 5.5, 7, 5, 0xFFFDF0, ink))
+          .draw(c, 7, 9 + head);
+    }
+    if (singing) {
+      _note(0, 31, 4);
+      _note(.5, 35, 8);
+    }
+  }
+
+  // 꼬마 개구리: 가만히 못 있는다
+  void kid() {
+    final side = (t * .55).floor() % 4;
+    final k = (t * 2.2) % 1;
+    final up = (math.sin(k * math.pi) * 6).round() + hop;
+    final x = 7 + const [-6, 0, 6, 0][side];
+    kidSprite(blink: during(2.3, .15), jumping: up > 2).draw(c, x, 9 - up);
+    if (croaking) box(c, x + 7, 14 - up, 2, 2, 0x8C3B49);
+  }
+
+  // 볼 빨간 개구리: 보고 있으면 점점 빨개진다
+  void blush() {
+    final hot = during(9, 4, 4) || tapped < 2.5;
+    final head = frog(
+        eyes: hot
+            ? ((t * 2).floor().isEven ? Eyes.left : Eyes.right)
+            : idleEyes);
+    if (!hot) return;
+    for (final x in const [1, 24]) {
+      box(c, x, 6 + head, 5, 3, 0xF25C68, .75);
+    }
+    for (var i = 0; i < 3; i++) {
+      final k = (t * .7 + i / 3) % 1;
+      if (k < .7) box(c, 7 + i * 8 + (k * 4).floor() % 2, -2 - k * 9, 1, 2, 0xFFFFFF, .85);
+    }
+    if (tapped < 2.5) prop('heart', heart).draw(c, 28, -5 - tapped * 3);
+  }
+
+  // 우산 쓴 개구리: 여기만 비가 온다
+  void umbrella() {
+    final head = -hop + (hop > 0 ? 0 : breath());
+    box(c, 14, -4 + head, 2, 8, ink);
+    frog(eyes: idleEyes);
+    for (var i = 0; i < 9; i++) {
+      final k = (t * 1.3 + hash(i)) % 1;
+      final x = -3 + i * 4.4;
+      box(c, x, -26 + k * 14, 1, 2, 0x7FC4E8);
+      final out = i.isEven ? -3 : 32;
+      box(c, out + (i % 3), -8 + k * 25, 1, 2, 0x7FC4E8);
+    }
+  }
+
+  // 이끼 개구리: 머리 꽃에 나비가 앉는다
+  void moss() {
+    final still = during(9, 6);
+    frog(
+        eyes: still ? (blinking ? Eyes.asleep : Eyes.dots) : Eyes.asleep,
+        headDy: t % 5 < 2.5 ? 0 : 1);
+    final x = t % 14;
+    final away = 1 - smooth(1, 4, x) * (1 - smooth(10, 12.5, x));
+    final flap = away > .05 ? (t * 8).floor().isEven : (t * 1.5).floor().isEven;
+    final bx = 13 + away * 34 + math.sin(t * 3) * away * 5;
+    final by = -7 - away * 12 + math.cos(t * 2.3) * away * 4 - hop;
+    if (away < .98) {
+      flap
+          ? prop('butterfly', butterfly).draw(c, bx, by)
+          : box(c, bx + 2, by, 1, 3, 0xE59BB8);
+    }
+  }
+
+  // 진흙 개구리: 뚝뚝, 뽀글
+  void mud() {
+    frog(eyes: during(6, 1.6, 3) ? Eyes.happy : idleEyes);
+    _drip(5, 9, 9, 0, 0x7A543B);
+    _drip(24, 8, 10, .4, 0x7A543B);
+    _drip(15, 12, 6, .7, 0x7A543B);
+    for (var i = 0; i < 3; i++) {
+      final k = (t * .5 + i / 3) % 1;
+      final r = k < .8 ? 1 + (k * 3).floor() : 0;
+      if (r > 0) {
+        Sprite.of(('mudbubble', r), 9, 9,
+            (d) => d.blob(4.5, 4.5, r + .5, r + .5, 0xB98F6A, 0x6B4A36),
+            ox: 4, oy: 4).draw(c, const [-4, 33, 12][i], const [18, 16, 22][i]);
+      }
+    }
+  }
+
+  // 조약돌 개구리: 돌인 척
+  void pebble() {
+    final hiding = during(9, 5.5) && tapped > 1.5;
+    if (!hiding) {
+      frog(eyes: during(9, 1.2, 5.6) ? Eyes.half : idleEyes);
+      return;
+    }
+    Sprite.of('pebble', 34, 20, (d) {
+      d.blob(17, 12, 15, 9, 0xBFC5BE);
+      d.blob(15, 9.5, 11, 5.5, 0xD3D8D0);
+      d.box(0, 19, 34, 1, -1);
+      for (final (x, y) in const [(9, 8), (21, 7), (25, 13), (12, 15), (18, 11), (6, 13)]) {
+        d.box(x, y, 2, 1, 0x949E9B);
+      }
+      d.box(24, 16, 5, 1, 0x8FBF70);
+      d.outline(ink);
+    }).draw(c, -2, 1);
+    // 슬쩍 뜬 실눈
+    if (during(9, .9, 3.4)) {
+      box(c, 9, 9, 3, 1, ink);
+      box(c, 18, 9, 3, 1, ink);
+    }
+  }
+
+  // 버섯 모자 개구리: 포자가 솔솔
+  void mushroom() {
+    final sway = during(5, .5) ? 1 : 0;
+    frog(eyes: idleEyes, hatDy: -sway);
+    for (var i = 0; i < 5; i++) {
+      final k = (t * .22 + i / 5) % 1;
+      final x = -4 + i * 9 + math.sin(t + i * 2) * 3;
+      if (k < .9) box(c, x, 1 + k * 15, 1, 1, i.isEven ? 0xFFE9B0 : 0xFFFFFF);
+    }
+  }
+
+  // 하품하는 개구리
+  void yawn() {
+    final x = t % 7;
+    final open = x > 3 && x < 5 || tapped < 1.2;
+    final head = frog(
+        eyes: open ? Eyes.asleep : (x > 2.2 && x < 5.8 ? Eyes.meh : idleEyes),
+        headDy: open ? -1 : null);
+    if (open) {
+      prop('bigmouth', bigMouth).draw(c, 11, 6 + head);
+      box(c, 2, 6 + head, 1, 2, 0xD9F1F8);
+      box(c, 27, 6 + head, 1, 2, 0xD9F1F8);
+    }
+  }
+
+  // 통통한 개구리: 배가 출렁
+  void chubby() {
+    final jiggle = (t * 1.6).floor().isEven ? 0 : 1;
+    final head = frog(eyes: during(8, 2, 3) ? Eyes.happy : idleEyes, headDy: jiggle);
+    if (hop > 0) return;
+    // 접힌 뱃살
+    box(c, 13 - jiggle, 14, 12 + jiggle * 2, 1, 0xE3D3AC);
+    if (during(8, 2, 3)) {
+      box(c, 34, 8 + head, 2, 1, 0xFFFFFF);
+      box(c, 37, 6 + head, 3, 2, 0xFFFFFF, .8);
+    }
+  }
+
+  // 딸기우유 개구리: 쪼옵
+  void strawberry() {
+    final sip = during(6, 2.4, 2) && !croaking;
+    final head = frog(eyes: sip ? Eyes.happy : idleEyes);
+    final y = 11 - hop;
+    for (var i = 0; i < 6; i++) {
+      // 입에서 우유갑까지 휘어진 빨대
+      box(c, 18 + i, 8 + head + (i > 2 ? 0 : 0), 1, 1,
+          sip && (t * 8).floor() % 6 == 5 - i ? 0xF27F9B : 0xFFFFFF);
+    }
+    box(c, 24, 8 + head, 1, y - 8 - head + 1, 0xFFFFFF);
+    prop('carton', carton).draw(c, 21, y);
+    if (sip) {
+      box(c, 1, 7 + head, 4, 2, 0xF25C7F, .6);
+      box(c, 25, 7 + head, 4, 1, 0xF25C7F, .6);
+    }
+  }
+
+  // 물방울 개구리: 방울이가 통통
+  void dropFrog() {
+    final k = (t * 1.1) % 1;
+    final up = (math.sin(k * math.pi) * 9).round();
+    final head = frog(
+        eyes: up > 6 ? Eyes.wide : idleEyes, headDy: k < .15 ? 1 : 0, hat: false);
+    prop('droplet', droplet).draw(c, 12, -1 + head - up);
+    if (k < .2) {
+      box(c, 9, 0 + head, 1, 1, 0xE4F8FF);
+      box(c, 20, 0 + head, 1, 1, 0xE4F8FF);
+    }
+  }
+
+  // 목도리 두른 개구리: 바람 없이도 휘날린다
+  void scarf() {
+    final head = frog(eyes: during(7, 1.5, 4) ? Eyes.happy : idleEyes);
+    final y = 10 + math.min(0, head);
+    final wave = (t * 5).floor();
+    for (var i = 0; i < 13; i++) {
+      final dy = const [0, 1, 1, 0, -1, -1][(i ~/ 2 + wave) % 6];
+      box(c, 25 + i, y - 1 + dy - i ~/ 5, 1, 5, ink);
+    }
+    for (var i = 0; i < 12; i++) {
+      final dy = const [0, 1, 1, 0, -1, -1][(i ~/ 2 + wave) % 6];
+      box(c, 25 + i, y + dy - i ~/ 5, 1, 3, i % 4 < 2 ? 0xE0695A : 0xFFF1DC);
+    }
+    box(c, 3, y - 1, 24, 5, ink);
+    for (var i = 0; i < 22; i++) {
+      box(c, 4 + i, y, 1, 3, i % 4 < 2 ? 0xE0695A : 0xFFF1DC);
+    }
+  }
+
+  // 책 읽는 개구리
+  void book() {
+    final x = t % 9;
+    final laugh = x > 7;
+    final head = frog(
+        eyes: laugh ? Eyes.happy : ((t * .8).floor().isEven ? Eyes.left : Eyes.right));
+    // 동그란 안경
+    for (final gx in const [2, 21]) {
+      box(c, gx, 2 + head, 7, 1, 0x6B4229);
+      box(c, gx, 7 + head, 7, 1, 0x6B4229);
+      box(c, gx - 1, 3 + head, 1, 4, 0x6B4229);
+      box(c, gx + 7, 3 + head, 1, 4, 0x6B4229);
+    }
+    box(c, 10, 4 + head, 10, 1, 0x6B4229);
+    final y = 11 - hop;
+    prop('book', bookOpen).draw(c, 6, y);
+    final turn = x % 3.5;
+    if (turn < .4) box(c, turn < .2 ? 17 : 12, y - 1, 2, 6, 0xFFFFFF);
+  }
+
+  // 꿀벌 개구리: 세 뼘쯤 난다
+  void bee() {
+    final flying = during(7, 4, 2);
+    final lift = flying ? 5 + (t * 3).floor() % 2 : 0;
+    final flap = (t * 12).floor().isEven;
+    Sprite.of(('beewing', flap), 46, 14, (d) {
+      for (final (x, tilt) in const [(8.0, -1), (38.0, 1)]) {
+        final y = flap ? 5.0 : 9.0;
+        d.blob(x, y, 7, flap ? 4.5 : 3, 0xEFFAFF, 0x8FB4C4);
+        d.set(x.round() + tilt, y.round() - 1, 0xFFFFFF);
+      }
+    }).draw(c, -8, 5 - lift - hop, alpha: .85);
+    frog(eyes: flying ? Eyes.happy : idleEyes, lift: lift);
+  }
+
+  // 찻잔 속 개구리: 우러나는 중
+  void teacup() {
+    final bob = t % 2.8 < 1.4 ? 1 : 0;
+    final happy = !during(8, 2, 5);
+    Sprite.of('saucer', 50, 10, (d) {
+      d.blob(25, 6, 23, 3.8, 0x5C9DAE);
+      d.blob(25, 4.5, 23, 4, 0xFFF9EC, 0xC9B79A);
+    }).draw(c, -10, 13);
+    headSprite(id, happy ? Eyes.happy : idleEyes).draw(c, 0, -3 + bob - hop);
+    if (croaking) prop('mouth', openMouth).draw(c, 12, 4 + bob - hop);
+    Sprite.of('teacup', 48, 16, (d) {
+      for (var y = 0; y < 13; y++) {
+        final cut = y < 6 ? 0 : (y - 5) * (y - 5) ~/ 6 + 1;
+        d.box(4 + cut, 1 + y, 34 - cut * 2, 1, y > 9 ? 0xE9DCC4 : 0xFFF9EC);
+      }
+      d.box(4, 1, 34, 2, 0xB8764A);
+      d.box(4, 3, 34, 1, 0xE9DCC4);
+      for (final x in const [9, 19, 29]) {
+        d.stamp(heart, x, 6, const {'f': 0xF59AA8});
+      }
+      // 손잡이
+      d.box(38, 4, 5, 2, 0xFFF9EC);
+      d.box(41, 5, 2, 5, 0xFFF9EC);
+      d.box(36, 9, 6, 2, 0xFFF9EC);
+      d.outline(ink);
+    }).draw(c, -6, 4);
+    // 잔을 붙든 앞발
+    for (final x in const [6, 21]) {
+      box(c, x, 4, 4, 3, ink);
+      box(c, x + 1, 4, 2, 2, looks[id]!.skin);
+    }
+    for (var i = 0; i < 3; i++) {
+      final k = (t * .25 + i / 3) % 1;
+      if (k < .85) {
+        box(c, -3 + i * 17 + (k * 5).floor() % 2, 1 - k * 18, 1, 3, 0xFFFFFF, .8 - k * .6);
+      }
+    }
+  }
+
+  // 벚꽃 개구리: 늘 4월
+  void blossom() {
+    frog(eyes: during(7, 2, 3) ? Eyes.happy : idleEyes);
+    for (var i = 0; i < 6; i++) {
+      final k = (t * .16 + i / 6) % 1;
+      final x = 38 - i * 5 - k * 22 + math.sin(t * 1.5 + i) * 3;
+      box(c, x, -12 + k * 32, (t * 3 + i).floor().isEven ? 2 : 1, 1,
+          i.isEven ? 0xF9A8C0 : 0xFFD9E3);
+    }
+  }
+
+  // 눈사람 개구리: 눈을 뿌리며 버틴다
+  void snowman() {
+    final sweat = night < .5 && during(8, 3, 4);
+    final head = frog(eyes: sweat ? Eyes.meh : idleEyes);
+    if (hop < 3) {
+      box(c, 14, 13, 2, 1, ink);
+      box(c, 14, 16, 2, 1, ink);
+    }
+    if (sweat) _drip(26, 3 + head, 14, 0, 0x8CCDEB);
+    for (var i = 0; i < 7; i++) {
+      final k = (t * .2 + hash(i + 3)) % 1;
+      box(c, -5 + i * 6.5 + math.sin(t + i) * 2, -14 + k * 33, i % 3 == 0 ? 2 : 1,
+          i % 3 == 0 ? 2 : 1, 0xFFFFFF);
+    }
+  }
+
+  // 기타 치는 개구리
+  void guitar() {
+    final beat = (t * 2.4).floor();
+    final head = frog(eyes: during(10, 7) ? Eyes.happy : idleEyes, headDy: beat.isEven ? 0 : 1);
+    final y = 11 - hop;
+    prop('guitar', guitarArt).draw(c, 5, y);
+    // 줄을 튕기는 앞발
+    box(c, 9, y + 1 + beat % 2 * 2, 4, 3, ink);
+    box(c, 10, y + 1 + beat % 2 * 2, 2, 2, blend(looks[id]!.skin, 0xFFFBD0, .4));
+    if (during(10, 7)) {
+      _note(0, 32, 2 + head);
+      _note(.5, -7, 4 + head);
+    }
+  }
+
+  // 유리 개구리: 반짝
+  void glass() {
+    c.saveLayer(const Rect.fromLTWH(-4, -12, 40, 34),
+        Paint()..color = const Color(0xB0FFFFFF));
+    frog(eyes: tapped < 1.5 ? Eyes.wide : idleEyes, headDy: 0);
+    c.restore();
+    _spark(4, 1, 0);
+    _spark(26, 5, .35);
+    _spark(7, 15, .7);
+  }
+
+  // 구름 개구리: 둥둥, 찔끔
+  void cloud() {
+    final lift = 5 + (math.sin(t * 1.1) * 2).round();
+    final rain = during(9, 2.4, 5);
+    if (rain) {
+      for (var i = 0; i < 5; i++) {
+        _drip(1 + i * 7, 19 - lift, lift + 5, i * .23, 0x7FC4E8);
+      }
+    }
+    frog(eyes: rain ? Eyes.wide : idleEyes, lift: lift);
+    Sprite.of('cloudseat', 46, 15, (d) {
+      for (final (x, y, r) in const [
+        (8.0, 9.0, 5.0), (16.0, 7.0, 5.5), (26.0, 7.5, 6.0), (35.0, 8.5, 5.0), (40.0, 10.0, 3.5),
+      ]) {
+        d.blob(x, y, r, r * .8, 0xFFFFFF);
+      }
+      d.box(6, 11, 34, 2, 0xDCEAF5);
+      d.outline(0x9DB6CC);
+    }).draw(c, -8, 11 - lift);
+    Sprite.of('cloudpuff', 16, 9, (d) {
+      d.blob(4.5, 5, 3, 2.6, 0xFFFFFF);
+      d.blob(8.5, 4, 3.4, 3, 0xFFFFFF);
+      d.blob(12, 5.2, 2.6, 2.3, 0xFFFFFF);
+      d.outline(ink);
+    }).draw(c, 7, -4 - lift - hop);
+  }
+
+  // 반딧불 개구리: 꼬리가 깜빡, 밤에 더 밝다
+  void firefly() {
+    final on = t % 2.4 < 1.5;
+    if (on) {
+      final power = lerp(.3, .62, night);
+      for (final (r, k) in const [(13, .35), (9, .6), (5, 1.0)]) {
+        Sprite.of(('glow', r), 27, 27,
+            (d) => d.blob(13.5, 13.5, r + .4, r + .4, 0xF6FF8C),
+            ox: 13, oy: 13).draw(c, 29, 13 - hop, alpha: power * k);
+      }
+    }
+    Sprite.of(('tail', on), 9, 9,
+            (d) => d.blob(4.5, 4.5, 3.6, 3.6, on ? 0xFBFFC2 : 0xB7B56E, ink))
+        .draw(c, 25, 9 - hop);
+    frog(eyes: idleEyes);
+  }
+
+  // 달빛 개구리: 은빛 가루
+  void moon() {
+    for (final r in const [25, 19]) {
+      Sprite.of(('moonhalo', r), 54, 54,
+          (d) => d.blob(27, 27, r + 0.0, r + 0.0, 0xFFF6C9),
+          ox: 27, oy: 27).draw(c, 15, 6, alpha: lerp(.07, .15, night));
+    }
+    final lift = 1 + (math.sin(t * .9) * 1.4).round().clamp(0, 2);
+    frog(eyes: during(7, 3, 2) ? Eyes.asleep : idleEyes, lift: lift);
+    for (var i = 0; i < 6; i++) {
+      _spark((-6 + i * 8.4).round(), const [-6, 4, -12, -10, 2, 12][i], i * .17,
+          i.isEven ? 0xFFF3B0 : 0xFFFFFF);
+    }
+  }
+
+  // 은하수 개구리: 작은 행성이 돈다
+  void galaxy() {
+    final a = t * 1.2;
+    final behind = math.sin(a) < 0;
+    void planetAt() => prop('planet', planet)
+        .draw(c, 11 + math.cos(a) * 21, -4 + math.sin(a) * 4);
+    if (behind) planetAt();
+    frog(eyes: idleEyes);
+    if (!behind) planetAt();
+    _spark(5, 14, 0);
+    _spark(24, 6, .3, 0x8CD0F2);
+    _spark(11, 4, .6);
+    _spark(-4, 2, .8, 0xF0A8DC);
+    final k = (t % 6) / .7;
+    if (k < 1) {
+      for (var i = 0; i < 6; i++) {
+        box(c, 38 - k * 40 + i * 2, -18 + k * 13 - i * .8, 2, 1, 0xFFF1B8, 1 - i * .15);
+      }
+    }
+  }
+
+  // 연못 할아버지: 수염을 쓰다듬는다
+  void grandpa() {
+    prop('cane', cane).draw(c, -5, 6);
+    final awake = during(10, 2.5, 6) || tapped < 2;
+    final head = frog(
+        eyes: awake ? Eyes.half : Eyes.asleep, headDy: t % 4 < 2 ? 0 : 1);
+    if (croaking) {
+      // 수염이 입을 가려 들썩이기만 한다
+      box(c, 13, 9 + head, 4, 2, 0x8C3B49);
+    }
+    if (during(10, 3, 1)) {
+      final y = 11 + head + (t * 2).floor() % 3;
+      box(c, 17, y, 5, 4, ink);
+      box(c, 18, y + 1, 3, 2, blend(looks[id]!.skin, 0xFFFBD0, .4));
+    }
+  }
 }

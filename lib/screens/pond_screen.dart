@@ -1,19 +1,16 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
-import '../art/backdrop.dart';
 import '../art/palette.dart';
 import '../art/pond_painter.dart';
 import '../art/scene.dart';
+import '../art/scenery.dart';
 import '../game/frog_catalog.dart';
 import '../game/pond_controller.dart';
 import 'book_screen.dart';
-
-const _ink = Color(0xFF23483F);
-const _paper = Color(0xFFF7F8E8);
+import 'pixel_panel.dart';
 
 class PondScreen extends StatefulWidget {
   const PondScreen({super.key, required this.pond, this.fixedHour});
@@ -29,19 +26,31 @@ class PondScreen extends StatefulWidget {
 
 class _PondScreenState extends State<PondScreen>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  /// 평소에는 초당 12번만 다시 그린다. 도트답게 끊기고 배터리도 아낀다.
+  static const _framesPerSecond = 12;
+
   final _moment = PondMoment();
   final _frame = ValueNotifier(0);
   late final Ticker _ticker;
 
-  ui.Image? _backdrop;
-  late PondPalette _palette;
+  PondBackdrop? _backdrop;
+  late Scene _scene;
   (Size, double, int)? _bakedFor;
 
-  double _arrivedAt = -1e9;
+  int _lastFrame = -1;
   double _lastTick = 0;
+  double _arrivedAt = -1e9;
   bool _splashed = true;
+
+  /// 보고 있는 페이지와, 그쪽으로 미끄러지는 중인지.
+  int _page = -1;
+  bool _dragging = false;
+  double _lastTime = 0;
+
   FrogSpec? _card;
   FrogSpec? _speaker;
+  String _words = '';
+  final Map<FrogId, int> _said = {};
   double _spokeAt = -1e9;
 
   PondController get pond => widget.pond;
@@ -74,7 +83,9 @@ class _PondScreenState extends State<PondScreen>
   void _sync() {
     _moment
       ..residents = [for (final f in pond.residents) f.id]
-      ..guest = pond.someoneWaiting ? pond.next!.id : null;
+      ..guest = pond.someoneWaiting ? pond.next!.id : null
+      ..approach = pond.approach
+      ..remaining = pond.remaining;
     if (mounted) setState(() {});
   }
 
@@ -83,23 +94,73 @@ class _PondScreenState extends State<PondScreen>
     _moment
       ..t = t
       ..arrivalAge = t - _arrivedAt;
-    if (t - _lastTick >= 1) {
+    if (t - _lastTick >= .25) {
       _lastTick = t;
       pond.tick();
-      _moment.ripples.removeWhere((r) => t - r.$2 > 3);
-      if (_minute() != _bakedFor?.$3) setState(() {});
+      _moment
+        ..approach = pond.approach
+        ..remaining = pond.remaining
+        ..ripples.removeWhere((r) => t - r.$2 > 2);
+      if (_paletteStep() != _bakedFor?.$3) setState(() {});
     }
-    _moment.approach = pond.approach;
     if (!_splashed && _moment.arrivalAge >= PondMoment.flight) {
       _splashed = true;
       final id = _moment.arriving!;
-      _moment.ripples.add((Scene(_bakedFor!.$1).spotOf(id), t));
+      _moment.ripples.add((_scene.spotOf(id), t));
       setState(() => _card = specOf(id));
     }
-    if (_speaker != null && t - _spokeAt > 1.5) {
+    if (_speaker != null && t - _spokeAt > 2.4) {
       setState(() => _speaker = null);
     }
-    _frame.value++;
+    // 웹에서는 첫 순간 화면 크기가 0이라 아직 연못이 없을 수 있다.
+    if (_bakedFor == null) return;
+    final sliding = _slide(t - _lastTime);
+    _lastTime = t;
+    // 날아오거나 연못을 미는 동안만 매끄럽게.
+    final frame = (t * _framesPerSecond).floor();
+    if (!_splashed || sliding || frame != _lastFrame) {
+      _lastFrame = frame;
+      _frame.value++;
+    }
+  }
+
+  int get _pages => _scene.openPages(_moment.residents.length);
+
+  /// 카메라를 지금 페이지로 부드럽게 옮긴다. 움직였으면 참.
+  bool _slide(double dt) {
+    if (_dragging) return true;
+    final goal = _page * _scene.w + 0.0;
+    final gap = goal - _moment.camera;
+    if (gap == 0) return false;
+    _moment.camera =
+        gap.abs() < .4 ? goal : goal - gap * math.exp(-dt.clamp(0, .1) * 7);
+    return true;
+  }
+
+  void _goTo(int page) {
+    final to = page.clamp(0, _pages - 1);
+    if (to == _page) return;
+    setState(() {
+      _page = to;
+      _speaker = null;
+    });
+  }
+
+  void _onDrag(DragUpdateDetails d) {
+    // 끝에서는 고무줄처럼 조금만 끌려온다.
+    final next = _moment.camera - d.delta.dx / _scene.cell;
+    final end = (_pages - 1) * _scene.w + 0.0;
+    final over = next < 0 || next > end;
+    _moment.camera -= d.delta.dx / _scene.cell * (over ? .3 : 1);
+  }
+
+  void _onDragEnd(DragEndDetails d) {
+    _dragging = false;
+    final v = d.primaryVelocity ?? 0;
+    final at = _moment.camera / _scene.w;
+    _goTo(v.abs() > 250
+        ? (v < 0 ? at.ceil() : at.floor())
+        : at.round());
   }
 
   double _hour() {
@@ -108,57 +169,63 @@ class _PondScreenState extends State<PondScreen>
     return now.hour + now.minute / 60;
   }
 
-  int _minute() => (_hour() * 60).floor();
+  int _paletteStep() => PondPalette.stepOf(_hour());
 
-  /// 크기나 시각(분)이 바뀔 때만 풍경을 다시 굽는다.
+  /// 크기나 하늘빛이 바뀔 때만 풍경을 다시 굽는다.
   void _bake(Size size, double ratio) {
-    final key = (size, ratio, _minute());
+    final key = (size, ratio, _paletteStep());
     if (key == _bakedFor) return;
     _bakedFor = key;
-    _palette = PondPalette.at(_hour());
+    _scene = Scene(size, ratio);
+    // 처음 켜면 가장 최근에 온 개구리 앞에서 시작한다.
+    if (_page < 0) _page = _scene.pageOf(pond.residents.last.id);
+    _page = _page.clamp(0, _pages - 1);
+    if (!_dragging) _moment.camera = _page * _scene.w + 0.0;
     final old = _backdrop;
-    _backdrop = bakeBackdrop(size, ratio, _palette);
+    _backdrop = PondBackdrop(_scene, PondPalette.at(_hour()));
     if (old != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
     }
   }
 
-  void _onTap(TapUpDetails d, Size size) {
-    final scene = Scene(size);
-    final at = scene.toWorld(d.localPosition);
+  void _onTap(TapUpDetails d) {
     if (_card != null) {
       setState(() => _card = null);
       return;
     }
-    if ((at - scene.bush - const Offset(0, -48)).distance < 98) {
-      _welcome();
+    final at =
+        _scene.toCell(d.localPosition) + Offset(_moment.camera, 0);
+    final page = (at.dx / _scene.w).floor().clamp(0, _pages - 1);
+    final bush = at - _scene.bushOf(page);
+    if (bush.dx.abs() < bushW / 2 + 2 && bush.dy > -bushH - 14) {
+      _welcome(page);
       return;
     }
     // 앞에 있는 개구리부터 살핀다.
-    final front = [..._moment.residents]
-      ..sort((a, b) => scene.spotOf(b).dy.compareTo(scene.spotOf(a).dy));
+    final front = [..._moment.residents]..sort(
+        (a, b) => _scene.spotOf(b).dy.compareTo(_scene.spotOf(a).dy));
     for (final id in front) {
-      if (id == _moment.arriving && _moment.arrivalAge < PondMoment.flight) {
-        continue;
-      }
-      final k = scene.frogScale(id);
-      final center = scene.spotOf(id) - Offset(0, 58 * k);
-      final off = at - center;
-      if (off.dx.abs() < 64 * k && off.dy.abs() < 72 * k) {
+      if (id == _moment.arriving && !_splashed) continue;
+      final off = at - _scene.spotOf(id) + const Offset(0, 11);
+      if (off.dx.abs() < 18 && off.dy.abs() < 15) {
         _moment.tappedAt[id] = _moment.t;
         setState(() {
-          _speaker = specOf(id);
+          final spec = specOf(id);
+          final n = _said[id] ?? 0;
+          _said[id] = n + 1;
+          _speaker = spec;
+          _words = spec.talk[n % spec.talk.length];
           _spokeAt = _moment.t;
         });
         return;
       }
     }
-    if (at.dy > Scene.shore + 8 && at.dy < 900) {
+    if (at.dy > _scene.shore + 3 && at.dy < _scene.h * .9) {
       _moment.ripples.add((at, _moment.t));
     }
   }
 
-  void _welcome() {
+  void _welcome(int page) {
     // 앞 손님이 아직 공중에 있으면 기다린다.
     if (!_splashed) return;
     final guest = pond.welcome();
@@ -166,133 +233,130 @@ class _PondScreenState extends State<PondScreen>
     _arrivedAt = _moment.t;
     _moment
       ..arriving = guest.id
+      ..arrivalPage = page
       ..arrivalAge = 0;
     _splashed = false;
     _sync();
+    _goTo(_scene.pageOf(guest.id));
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF2A7D85),
-      body: LayoutBuilder(
-        builder: (context, box) {
-          final size = box.biggest;
-          if (size.isEmpty) return const SizedBox();
-          _bake(size, math.min(MediaQuery.devicePixelRatioOf(context), 2.5));
-          final scene = Scene(size);
-          final pad = MediaQuery.paddingOf(context);
-          final bush = scene.toScreen(scene.bush);
-          return Stack(
-            children: [
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTapUp: (d) => _onTap(d, size),
-                  child: RepaintBoundary(
-                    child: CustomPaint(
-                      painter: PondPainter(
-                        moment: _moment,
-                        backdrop: _backdrop!,
-                        palette: _palette,
-                        repaint: _frame,
-                      ),
-                    ),
+      backgroundColor: const Color(0xFF8FD0D2),
+      body: LayoutBuilder(builder: (context, box) {
+        final size = box.biggest;
+        if (size.isEmpty) return const SizedBox();
+        _bake(size, MediaQuery.devicePixelRatioOf(context));
+        final pad = MediaQuery.paddingOf(context);
+            final bush = _scene.toScreen(_scene.bushOf(0));
+        return Stack(children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: _onTap,
+              onHorizontalDragStart: (_) => _dragging = true,
+              onHorizontalDragUpdate: _onDrag,
+              onHorizontalDragEnd: _onDragEnd,
+              onHorizontalDragCancel: () => _dragging = false,
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: PondPainter(
+                    moment: _moment,
+                    backdrop: _backdrop!,
+                    ratio: MediaQuery.devicePixelRatioOf(context),
+                    repaint: _frame,
                   ),
-                ),
-              ),
-              if (_speaker != null) _bubble(scene, _speaker!),
-              // 화면 낭독기로도 손님을 맞이할 수 있게.
-              if (_moment.guest != null)
-                Positioned(
-                  left: bush.dx - 60,
-                  top: bush.dy - 100 * scene.scale,
-                  width: 120,
-                  height: 90 * scene.scale,
-                  child: IgnorePointer(
-                    child: Semantics(
-                      button: true,
-                      label: '부스럭거리는 풀숲 들춰 보기',
-                      onTap: _welcome,
-                      child: const SizedBox.expand(),
-                    ),
-                  ),
-                ),
-              Positioned(
-                left: 16 + pad.left,
-                bottom: 16 + pad.bottom,
-                child: _BookButton(onTap: _openBook),
-              ),
-              Positioned(
-                left: 20,
-                right: 20,
-                top: pad.top + 28,
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 420),
-                  switchInCurve: Curves.easeOutCubic,
-                  transitionBuilder: (child, a) => FadeTransition(
-                    opacity: CurvedAnimation(
-                      parent: a,
-                      curve: const Interval(0, .6),
-                    ),
-                    child: SlideTransition(
-                      position: Tween(
-                        begin: const Offset(0, -.35),
-                        end: Offset.zero,
-                      ).animate(a),
-                      child: child,
-                    ),
-                  ),
-                  child: _card == null
-                      ? const SizedBox(width: double.infinity)
-                      : _WelcomeCard(
-                          key: ValueKey(_card!.id),
-                          spec: _card!,
-                          onTap: () => setState(() => _card = null),
-                        ),
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _bubble(Scene scene, FrogSpec spec) {
-    final k = scene.frogScale(spec.id);
-    final lift = switch (spec.id) {
-      FrogId.lotus || FrogId.fishing || FrogId.tangerine => 164,
-      _ => 146,
-    };
-    final at = scene.toScreen(scene.spotOf(spec.id) - Offset(0, lift * k));
-    return Positioned(
-      left: at.dx - 70,
-      top: at.dy - 26,
-      width: 140,
-      child: IgnorePointer(
-        child: Center(
-          child: TweenAnimationBuilder(
-            key: ValueKey((spec.id, _spokeAt)),
-            tween: Tween(begin: .5, end: 1.0),
-            duration: const Duration(milliseconds: 260),
-            curve: Curves.easeOutBack,
-            builder: (_, v, child) => Transform.scale(scale: v, child: child),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-              decoration: BoxDecoration(
-                color: _paper,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Text(
-                spec.croak,
-                style: const TextStyle(
-                  color: _ink,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
+          ),
+          if (_speaker != null) _bubble(_speaker!),
+          // 화면 낭독기로도 손님을 맞이할 수 있게.
+          if (_moment.guest != null)
+            Positioned(
+              left: bush.dx - 60,
+              top: bush.dy - bushH * _scene.cell,
+              width: 120,
+              height: bushH * _scene.cell,
+              child: IgnorePointer(
+                child: Semantics(
+                  button: true,
+                  label: '부스럭거리는 풀숲 들춰 보기',
+                  onTap: () => _welcome(_page),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ),
+          if (_page > 0)
+            Positioned(
+              left: pad.left,
+              top: size.height * .6,
+              child: _TurnButton(back: true, onTap: () => _goTo(_page - 1)),
+            ),
+          if (_page < _pages - 1)
+            Positioned(
+              right: pad.right,
+              top: size.height * .6,
+              child: _TurnButton(back: false, onTap: () => _goTo(_page + 1)),
+            ),
+          Positioned(
+            left: 14 + pad.left,
+            bottom: 14 + pad.bottom,
+            child: PixelPanel(
+              onTap: _openBook,
+              padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                PixelIcon.book,
+                SizedBox(width: 9),
+                Text('도감',
+                    style: TextStyle(
+                        color: inkColor,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800)),
+              ]),
+            ),
+          ),
+          Positioned(
+            left: 20,
+            right: 20,
+            top: pad.top + 28,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 260),
+              child: _card == null
+                  ? const SizedBox(width: double.infinity)
+                  : _WelcomeCard(
+                      key: ValueKey(_card!.id),
+                      spec: _card!,
+                      onTap: () => setState(() => _card = null),
+                    ),
+            ),
+          ),
+        ]);
+      }),
+    );
+  }
+
+  Widget _bubble(FrogSpec spec) {
+    const width = 220.0;
+    final at = _scene.toScreen(_scene.spotOf(spec.id) -
+        Offset(_moment.camera, spec.id == FrogId.kid ? 24 : 36));
+    final screen = _scene.w * _scene.cell;
+    return Positioned(
+      left: (at.dx - width / 2).clamp(6.0, math.max(6.0, screen - width - 6)),
+      bottom: _scene.h * _scene.cell - at.dy,
+      width: width,
+      child: IgnorePointer(
+        child: Center(
+          child: PixelPanel(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+            child: Text(keepWords(_words),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    color: inkColor,
+                    fontSize: 14.5,
+                    height: 1.3,
+                    fontWeight: FontWeight.w700)),
           ),
         ),
       ),
@@ -301,58 +365,12 @@ class _PondScreenState extends State<PondScreen>
 
   Future<void> _openBook() async {
     setState(() => _card = null);
-    await Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        transitionDuration: const Duration(milliseconds: 380),
-        pageBuilder: (_, _, _) => BookScreen(pond: pond),
-        transitionsBuilder: (_, a, _, child) => FadeTransition(
-          opacity: a,
-          child: SlideTransition(
-            position: Tween(
-              begin: const Offset(0, .05),
-              end: Offset.zero,
-            ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
-            child: child,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BookButton extends StatelessWidget {
-  const _BookButton({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: _paper.withValues(alpha: .94),
-      shape: const StadiumBorder(),
-      child: InkWell(
-        customBorder: const StadiumBorder(),
-        onTap: onTap,
-        child: const Padding(
-          padding: EdgeInsets.fromLTRB(15, 12, 18, 12),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.menu_book_rounded, size: 20, color: _ink),
-              SizedBox(width: 8),
-              Text(
-                '도감',
-                style: TextStyle(
-                  color: _ink,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    await Navigator.of(context).push(PageRouteBuilder<void>(
+      transitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (_, _, _) => BookScreen(pond: pond),
+      transitionsBuilder: (_, a, _, child) =>
+          FadeTransition(opacity: a, child: child),
+    ));
   }
 }
 
@@ -363,50 +381,53 @@ class _WelcomeCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
+  Widget build(BuildContext context) => Center(
+        child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 360),
-          padding: const EdgeInsets.fromLTRB(24, 18, 24, 20),
-          decoration: BoxDecoration(
-            color: _paper,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x40123A34),
-                blurRadius: 24,
-                offset: Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '${spec.name}가 놀러 왔어요',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: _ink,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+          child: PixelPanel(
+            onTap: onTap,
+            padding: const EdgeInsets.fromLTRB(24, 18, 24, 20),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text('${spec.name}가 놀러 왔어요',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      color: inkColor,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800)),
               const SizedBox(height: 6),
-              Text(
-                spec.line,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: _ink.withValues(alpha: .78),
-                  fontSize: 15,
-                  height: 1.4,
-                ),
-              ),
-            ],
+              Text(keepWords(spec.line),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      color: inkColor.withValues(alpha: .8),
+                      fontSize: 15,
+                      height: 1.4)),
+            ]),
           ),
         ),
-      ),
-    );
-  }
+      );
+}
+
+/// 옆 연못으로 넘어가는 화살표.
+class _TurnButton extends StatelessWidget {
+  const _TurnButton({required this.back, required this.onTap});
+
+  final bool back;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        label: back ? '이전 연못' : '다음 연못',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: SizedBox(
+            width: 44,
+            height: 56,
+            child: Center(
+              child: Transform.flip(flipX: !back, child: PixelIcon.turn),
+            ),
+          ),
+        ),
+      );
 }

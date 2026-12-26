@@ -1,20 +1,15 @@
-import 'dart:ui' as ui;
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../art/frog_actor.dart';
-import '../art/plants.dart';
+import '../art/scenery.dart';
 import '../game/frog_catalog.dart';
 import '../game/pond_controller.dart';
+import 'pixel_panel.dart';
 
-const _cream = Color(0xFFF4F7DF);
-
-/// 한글이 단어 중간에서 줄바꿈되지 않게 글자 사이를 붙여 둔다.
-String _keepWords(String s) =>
-    s.split(' ').map((w) => w.split('').join('\u2060')).join(' ');
-
-/// 도감. 위에서 내려다본 밤 연못처럼, 칸마다 연잎이 한 장씩 있다.
+/// 도감. 만난 개구리는 움직이고, 아직이면 그림자와 힌트만 보인다.
 class BookScreen extends StatefulWidget {
   const BookScreen({super.key, required this.pond});
 
@@ -26,13 +21,15 @@ class BookScreen extends StatefulWidget {
 
 class _BookScreenState extends State<BookScreen>
     with SingleTickerProviderStateMixin {
+  /// 도트답게 초당 12번만 바뀌는 시간.
   final _time = ValueNotifier(0.0);
   late final Ticker _ticker;
 
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker((e) => _time.value = e.inMicroseconds / 1e6)
+    _ticker = createTicker(
+        (e) => _time.value = (e.inMilliseconds * 12 ~/ 1000) / 12)
       ..start();
   }
 
@@ -46,182 +43,133 @@ class _BookScreenState extends State<BookScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFF2B7F80), Color(0xFF144A5B)],
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 860),
-              child: CustomScrollView(
-                slivers: [
-                  SliverToBoxAdapter(child: _header(context)),
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                    sliver: SliverGrid.builder(
-                      gridDelegate:
-                          const SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: 260,
-                            mainAxisExtent: 236,
-                            mainAxisSpacing: 14,
-                            crossAxisSpacing: 14,
-                          ),
-                      itemCount: frogCatalog.length,
-                      itemBuilder: (_, i) => _entry(frogCatalog[i]),
-                    ),
+      backgroundColor: const Color(0xFF8FD0D2),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 860),
+            child: CustomScrollView(slivers: [
+              SliverToBoxAdapter(child: _header(context)),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                sliver: SliverGrid.builder(
+                  gridDelegate:
+                      const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 260,
+                    mainAxisExtent: 232,
+                    mainAxisSpacing: 14,
+                    crossAxisSpacing: 14,
                   ),
-                ],
+                  itemCount: frogCatalog.length,
+                  itemBuilder: (_, i) => _entry(frogCatalog[i]),
+                ),
               ),
-            ),
+            ]),
           ),
         ),
       ),
     );
   }
 
-  Widget _header(BuildContext context) {
-    final met = widget.pond.residents.length;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 10, 20, 10),
-      child: Row(
-        children: [
+  Widget _header(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(8, 10, 20, 10),
+        child: Row(children: [
           IconButton(
             tooltip: '연못으로 돌아가기',
             onPressed: () => Navigator.pop(context),
-            icon: const Icon(Icons.arrow_back_rounded, color: _cream),
+            icon: PixelIcon.back,
           ),
           const SizedBox(width: 4),
-          const Text(
-            '개구리 도감',
-            style: TextStyle(
-              color: _cream,
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-            ),
+          const Expanded(
+            child: Text('개구리 도감',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    color: inkColor,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800)),
           ),
-          const Spacer(),
-          Text(
-            '$met마리와 함께',
-            style: TextStyle(
-              color: _cream.withValues(alpha: .85),
-              fontSize: 14,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+          Text('${widget.pond.residents.length} / ${frogCatalog.length}마리',
+              style: const TextStyle(
+                  color: inkColor, fontSize: 14, fontWeight: FontWeight.w600)),
+        ]),
+      );
 
   Widget _entry(FrogSpec f) {
     final known = widget.pond.hasMet(f.id);
-    return Material(
-      color: Colors.white.withValues(alpha: known ? .12 : .055),
-      borderRadius: BorderRadius.circular(22),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: known ? () => _open(f) : null,
-        child: Column(
-          children: [
-            Expanded(child: _portrait(f, known)),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-              child: Column(
-                children: [
-                  Text(
-                    known ? f.name : '아직 모르는 개구리',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: _cream.withValues(alpha: known ? 1 : .75),
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _keepWords(known ? f.line : f.hint),
-                    maxLines: 2,
-                    textAlign: TextAlign.center,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: _cream.withValues(alpha: .78),
-                      fontSize: 12.5,
-                      height: 1.35,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+    return PixelPanel(
+      color: known ? paperColor : const Color(0xFFC3E3E2),
+      onTap: known ? () => _open(f) : null,
+      child: Column(children: [
+        Expanded(child: _portrait(f, known)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+          child: Column(children: [
+            Text(known ? f.name : '아직 모르는 개구리',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    color: inkColor,
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            Text(keepWords(known ? f.line : f.hint),
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    color: inkColor.withValues(alpha: .8),
+                    fontSize: 12.5,
+                    height: 1.35)),
+          ]),
         ),
-      ),
+      ]),
     );
   }
 
   Widget _portrait(FrogSpec f, bool known) => RepaintBoundary(
-    child: CustomPaint(
-      size: Size.infinite,
-      painter: _Portrait(f.id, known, _time),
-    ),
-  );
+        child: CustomPaint(
+          size: Size.infinite,
+          painter: _Portrait(
+              f.id, known, _time, MediaQuery.devicePixelRatioOf(context)),
+        ),
+      );
 
   void _open(FrogSpec f) {
     final met = widget.pond.metAt(f.id)!;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF1C5F68),
+      backgroundColor: paperColor,
       constraints: const BoxConstraints(maxWidth: 520),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
+      shape: const PixelBorder(step: 4),
       builder: (_) => SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(28, 20, 28, 28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(height: 230, child: _portrait(f, true)),
-              const SizedBox(height: 10),
-              Text(
-                f.name,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            SizedBox(height: 220, child: _portrait(f, true)),
+            const SizedBox(height: 12),
+            Text(f.name,
                 style: const TextStyle(
-                  color: _cream,
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                f.line,
+                    color: inkColor,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            Text(keepWords(f.line),
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: _cream, fontSize: 16),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                f.habit,
+                style: const TextStyle(color: inkColor, fontSize: 16)),
+            const SizedBox(height: 14),
+            Text(keepWords(f.habit),
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: _cream.withValues(alpha: .85),
-                  fontSize: 14.5,
-                  height: 1.5,
-                ),
-              ),
-              const SizedBox(height: 18),
-              Text(
-                '${f.rarity.label}  ·  ${met.month}월 ${met.day}일에 처음 만남',
+                    color: inkColor.withValues(alpha: .85),
+                    fontSize: 14.5,
+                    height: 1.5)),
+            const SizedBox(height: 18),
+            Text('${f.rarity.label}  ·  ${met.month}월 ${met.day}일에 처음 만남',
                 style: TextStyle(
-                  color: _cream.withValues(alpha: .75),
-                  fontSize: 13,
-                ),
-              ),
-            ],
-          ),
+                    color: inkColor.withValues(alpha: .75), fontSize: 13)),
+          ]),
         ),
       ),
     );
@@ -229,42 +177,44 @@ class _BookScreenState extends State<BookScreen>
 }
 
 class _Portrait extends CustomPainter {
-  _Portrait(this.id, this.known, this.time)
-    : super(repaint: known ? time : null);
+  _Portrait(this.id, this.known, this.time, this.ratio)
+      : super(repaint: known ? time : null);
 
   final FrogId id;
   final bool known;
   final ValueNotifier<double> time;
+  final double ratio;
 
   @override
   void paint(Canvas c, Size size) {
+    // 칸 크기는 여기서도 화면 픽셀의 정수 배.
+    final fit = math.min(size.width / 54, size.height / 45) * ratio;
+    final cell = math.max(1, fit.floor()) / ratio;
     c.save();
     c.clipRect(Offset.zero & size);
-    final k = size.height / (id == FrogId.fishing ? 228 : 208);
+    c.translate((size.width / 2 * ratio).round() / ratio,
+        (size.height * .84 * ratio).round() / ratio);
+    c.scale(cell);
     // 낚싯대가 오른쪽으로 길게 나와 왼쪽으로 당겨 앉힌다.
-    final shift = id == FrogId.fishing ? -20.0 : 0.0;
-    c.translate(size.width / 2, size.height * .78);
-    c.scale(k);
-    c.translate(shift, 0);
-    final t = known ? time.value + id.index * 4 : 0.0;
-    if (!isSoaking(id)) paintPad(c, const Offset(0, 1), 82, id.index + 71, t);
+    if (id == FrogId.fishing) c.translate(-8, 0);
+    if (id == FrogId.umbrella) c.translate(0, 3);
+    final seat = specOf(id).seat;
+    if (seat != Seat.cloud && !isSoaking(id)) paintPad(c, 0, -2, 20, 7);
     if (known) {
-      paintFrog(c, id, t);
+      paintFrog(c, id, time.value + id.index * 4);
     } else {
       c.saveLayer(
-        null,
-        Paint()
-          ..colorFilter = const ui.ColorFilter.mode(
-            Color(0xFF0E3947),
-            BlendMode.srcIn,
-          ),
-      );
-      paintFrog(c, id, 0);
+          null,
+          Paint()
+            ..colorFilter =
+                const ColorFilter.mode(Color(0xFF4A7F8C), BlendMode.srcIn));
+      paintFrog(c, id, .5);
       c.restore();
     }
     c.restore();
   }
 
   @override
-  bool shouldRepaint(_Portrait old) => old.known != known || old.id != id;
+  bool shouldRepaint(_Portrait old) =>
+      old.known != known || old.id != id || old.ratio != ratio;
 }

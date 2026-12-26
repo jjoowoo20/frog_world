@@ -5,38 +5,34 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frog_world/art/backdrop.dart';
 import 'package:frog_world/art/frog_actor.dart';
 import 'package:frog_world/art/palette.dart';
 import 'package:frog_world/art/pond_painter.dart';
+import 'package:frog_world/art/scene.dart';
 import 'package:frog_world/game/frog_catalog.dart';
 
 Future<void> _save(String name, Size size, void Function(Canvas) draw) async {
   final r = ui.PictureRecorder();
   draw(Canvas(r));
-  final img = await r.endRecording().toImage(
-    size.width.ceil(),
-    size.height.ceil(),
-  );
+  final img =
+      await r.endRecording().toImage(size.width.ceil(), size.height.ceil());
   final png = await img.toByteData(format: ui.ImageByteFormat.png);
   File('build/preview/$name.png')
     ..createSync(recursive: true)
     ..writeAsBytesSync(png!.buffer.asUint8List());
 }
 
-Future<void> _pond(String name, Size size, double hour, PondMoment m) {
-  final p = PondPalette.at(hour);
-  final back = bakeBackdrop(size, 1, p);
+Future<void> _pond(String name, Size size, double hour, PondMoment m,
+    {int page = 0}) {
+  final scene = Scene(size, 1);
+  final back = PondBackdrop(scene, PondPalette.at(hour));
+  m.camera = page * scene.w + 0.0;
   return _save(
-    name,
-    size,
-    (c) => PondPainter(
-      moment: m,
-      backdrop: back,
-      palette: p,
-      repaint: ValueNotifier(0),
-    ).paint(c, size),
-  );
+      name,
+      size,
+      (c) => PondPainter(
+              moment: m, backdrop: back, ratio: 1, repaint: ValueNotifier(0))
+          .paint(c, size));
 }
 
 void main() {
@@ -47,34 +43,46 @@ void main() {
 
   testWidgets('preview', (tester) async {
     await tester.runAsync(() async {
-      await _pond('day', phone, 12, all(21));
+      await _pond(
+          'day',
+          phone,
+          12,
+          all(21)
+            ..approach = .6
+            ..remaining = const Duration(minutes: 4, seconds: 7));
       await _pond('sunset', phone, 18.4, all(8));
       await _pond('night', phone, 23, all(14));
       await _pond('wide', const Size(1600, 900), 12, all(5));
       await _pond(
-        'guest',
-        phone,
-        7,
-        PondMoment()
-          ..t = 3
-          ..approach = 1
-          ..residents = [FrogId.tree]
-          ..guest = FrogId.sleepy,
-      );
-      // 개구리별 버릇을 시간순으로 늘어놓은 표
-      const times = [0.5, 3.0, 9.35, 9.9, 11.0, 28.5];
-      await _save('acts', const Size(1500, 1300), (c) {
-        c.drawColor(const Color(0xFF5FA9A5), BlendMode.src);
-        for (final id in FrogId.values) {
-          for (var i = 0; i < times.length; i++) {
-            c.save();
-            c.translate(105 + i * 245, 215 + id.index * 255);
-            c.scale(1.25);
-            paintFrog(c, id, times[i]);
-            c.restore();
+          'guest',
+          phone,
+          7,
+          PondMoment()
+            ..t = 3
+            ..approach = 1
+            ..residents = [FrogId.tree]
+            ..guest = FrogId.sleepy);
+      for (var page = 1; page < 6; page++) {
+        await _pond('page$page', phone, page == 5 ? 2 : 11, all(6 + page * 3),
+            page: page);
+      }
+      // 개구리별 버릇을 시간순으로 늘어놓은 표 (열다섯 마리씩)
+      const times = [0.6, 2.6, 4.4, 5.6, 8.2];
+      for (var sheet = 0; sheet < 2; sheet++) {
+        await _save('acts$sheet', const Size(2000, 1980), (c) {
+          c.drawColor(const Color(0xFF8FD0D2), BlendMode.src);
+          c.scale(3);
+          for (var i = 0; i < 15; i++) {
+            final id = FrogId.values[sheet * 15 + i];
+            for (var k = 0; k < times.length; k++) {
+              c.save();
+              c.translate(32.0 + k * 64 + i % 2 * 335, 60.0 + i ~/ 2 * 80);
+              paintFrog(c, id, times[k]);
+              c.restore();
+            }
           }
-        }
-      });
+        });
+      }
     });
   });
 }

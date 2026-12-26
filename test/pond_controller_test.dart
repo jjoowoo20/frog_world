@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frog_world/art/scenery.dart';
 import 'package:frog_world/game/frog_catalog.dart';
 import 'package:frog_world/game/pond_controller.dart';
 
@@ -44,11 +45,37 @@ void main() {
     expect(pond.welcome(), isNull);
   });
 
+  test('서른 종이 이넘과 같은 순서로 빠짐없이 있다', () {
+    expect(frogCatalog.length, 30);
+    expect([for (final f in frogCatalog) f.id], FrogId.values);
+    expect({for (final f in frogCatalog) f.name}.length, 30);
+    expect({for (final f in frogCatalog) ...f.talk}.length, 90);
+  });
+
   test('대기 시간은 5분씩 길어진다', () {
     expect(
       [for (final f in frogCatalog) waitFor(f.id).inMinutes],
-      [0, 5, 10, 15, 20],
+      [for (var i = 0; i < 30; i++) i * 5],
     );
+  });
+
+  test('남은 시간이 줄어들고, 다 오면 0, 모두 만나면 없다', () async {
+    final pond = open();
+    await pond.load();
+    expect(clockText(pond.remaining!), '5:00');
+    now = now.add(const Duration(seconds: 53));
+    pond.tick();
+    expect(clockText(pond.remaining!), '4:07');
+    now = now.add(const Duration(hours: 1));
+    pond.tick();
+    expect(pond.remaining, Duration.zero);
+    expect(clockText(const Duration(minutes: 145)), '2:25:00');
+    while (pond.next != null) {
+      pond.welcome();
+      now = now.add(const Duration(hours: 3));
+      pond.tick();
+    }
+    expect(pond.remaining, isNull);
   });
 
   test('안 눌러도 도망가지 않고, 기다린 시간이 다음으로 넘어가지 않는다', () async {

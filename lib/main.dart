@@ -13,9 +13,10 @@ const _hour = String.fromEnvironment('HOUR');
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final query = _dev ? Uri.base.queryParameters : const <String, String>{};
+  final speed = double.tryParse(query['speed'] ?? _speed) ?? 1;
   final pond = PondController(
-    store: PrefsStore(),
-    speed: double.tryParse(query['speed'] ?? _speed) ?? 1,
+    store: PrefsStore(speed == 1 ? 'pond_v2' : 'pond_test'),
+    speed: speed,
   );
   await pond.load();
   runApp(

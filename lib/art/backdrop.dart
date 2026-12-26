@@ -1,480 +1,260 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/painting.dart';
-
+import 'dots.dart';
 import 'palette.dart';
 import 'scene.dart';
 
-/// 움직이지 않는 풍경. 붓질이 수천 번이라 한 번 그려 이미지로 구워 둔다.
-ui.Image bakeBackdrop(Size size, double pixelRatio, PondPalette p) {
-  final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder)..scale(pixelRatio);
-  final scene = Scene(size);
-  scene.enter(canvas);
-  _Backdrop(canvas, scene, p).paint();
-  final picture = recorder.endRecording();
-  final image = picture.toImageSync(
-    math.max(1, (size.width * pixelRatio).ceil()),
-    math.max(1, (size.height * pixelRatio).ceil()),
-  );
-  picture.dispose();
-  return image;
-}
+/// 하늘과 해, 달. 연못을 옆으로 밀어도 따라오지 않는다.
+ui.Image bakeSky(Scene scene, PondPalette p) =>
+    (_Backdrop(scene, p, 0).._sky()).d.bake();
+
+/// [page]번째 페이지의 산과 숲, 물, 물가. 옆 페이지와 이어진다.
+ui.Image bakeLand(Scene scene, PondPalette p, int page) =>
+    (_Backdrop(scene, p, page)..paint()).d.bake();
 
 class _Backdrop {
-  _Backdrop(this.c, this.scene, this.p) : w = scene.halfW + 4;
+  _Backdrop(this.s, this.p, this.page)
+      : ox = page * s.w,
+        d = Dots(s.w, s.h),
+        treeTop = List.filled(s.w, s.shore);
 
-  final Canvas c;
-  final Scene scene;
+  final Scene s;
   final PondPalette p;
-  final double w;
+  final int page;
+
+  /// 이 페이지가 시작하는 칸.
+  final int ox;
+  final Dots d;
+
+  /// 칸마다 숲의 꼭대기. 물에 비친 모습을 그릴 때 쓴다.
+  final List<int> treeTop;
+
+  int get w => s.w;
+  int get h => s.h;
+  int get shore => s.shore;
 
   void paint() {
-    _sky();
     _hills();
+    _trees();
     _water();
-    _farBank(c);
+    _farBank();
     _nearBank();
-    _grain();
   }
 
-  Paint _vertical(
-    double top,
-    double bottom,
-    List<Color> colors, [
-    List<double>? stops,
-  ]) => Paint()
-    ..shader = ui.Gradient.linear(
-      Offset(0, top),
-      Offset(0, bottom),
-      colors,
-      stops,
-    );
+  /// 색 띠. 띠가 바뀌는 자리만 한 줄 격자로 섞는다.
+  void _bands(int top, int bottom, int steps, int Function(double k) color) {
+    for (var y = top; y < bottom; y++) {
+      final v = (y - top) / (bottom - top) * steps;
+      final next = (y + 1 - top) / (bottom - top) * steps;
+      final last = next.floor() > v.floor();
+      for (var x = 0; x < w; x++) {
+        final i = v.floor() + (last && x.isEven ? 1 : 0);
+        d.set(x, y, color(math.min(i, steps - 1) / (steps - 1)));
+      }
+    }
+  }
 
   void _sky() {
-    c.drawRect(
-      Rect.fromLTRB(-w, 0, w, Scene.shore),
-      _vertical(0, Scene.shore, [p.skyTop, p.skyMid, p.skyLow], [0, .5, .88]),
-    );
+    final top = rgbOf(p.skyTop), mid = rgbOf(p.skyMid), low = rgbOf(p.skyLow);
+    _bands(0, shore, 8,
+        (k) => k < .5 ? blend(top, mid, k * 2) : blend(mid, low, k * 2 - 1));
     if (p.night > .4) {
       final a = (p.night - .4) / .6;
-      final n = (w * .5).round();
-      for (var i = 0; i < n; i++) {
-        final y = math.pow(hash(i * 3 + 1), 1.5) * 235;
-        c.drawCircle(
-          Offset((hash(i * 3) * 2 - 1) * w, y.toDouble()),
-          .35 + math.pow(hash(i * 3 + 2), 4) * 1.4,
-          Paint()
-            ..color = const Color(
-              0xFFFFF8E2,
-            ).withValues(alpha: a * (.3 + hash(i * 7) * .7)),
-        );
+      for (var i = 0; i < w * .45; i++) {
+        final x = (hash(i * 3) * w).floor();
+        final y = (math.pow(hash(i * 3 + 1), 1.4) * shore * .72).floor();
+        final c = blend(d.at(x, y), 0xFFF6D8, a * (.35 + hash(i * 7) * .65));
+        d.set(x, y, c);
+        if (i % 11 == 0) {
+          final soft = blend(d.at(x, y - 1), 0xFFF6D8, a * .4);
+          for (final (dx, dy) in const [(1, 0), (-1, 0), (0, 1), (0, -1)]) {
+            d.set(x + dx, y + dy, soft);
+          }
+        }
       }
     }
     // 해와 달
-    final orb = Offset(w * .4, lerp(112, 96, p.night));
-    final glow = mix(p.skyLow, const Color(0xFFFFFBE8), .6);
-    c.drawCircle(
-      orb,
-      150,
-      Paint()
-        ..shader = ui.Gradient.radial(
-          orb,
-          150,
-          [
-            glow.withValues(alpha: lerp(.75, .4, p.night)),
-            glow.withValues(alpha: .12),
-            glow.withValues(alpha: 0),
-          ],
-          [0, .45, 1],
-        ),
-    );
-    c.drawCircle(orb, 25, Paint()..color = const Color(0xFFFFFAE6));
+    final ox = s.w * .72, oy = shore * .36;
+    for (final (r, a) in const [(19.0, .16), (14.5, .3)]) {
+      final halo = Dots(w, h)..blob(ox, oy, r, r, 1);
+      for (var i = 0; i < halo.px.length; i++) {
+        if (halo.px[i] == 1) {
+          d.px[i] = blend(d.px[i], 0xFFF6D2, a * (1 - p.night * .45));
+        }
+      }
+    }
+    d.blob(ox, oy, 10, 10, 0xFFF3C9);
+    d.blob(ox - .7, oy - .7, 8.6, 8.6, 0xFFFBE6);
     if (p.night > .5) {
-      final crater = Paint()
-        ..color = const Color(
-          0xFFDCD8C8,
-        ).withValues(alpha: (p.night - .5) * 1.2);
-      c.drawCircle(orb + const Offset(-8, -5), 5, crater);
-      c.drawCircle(orb + const Offset(7, 7), 6.5, crater);
-      c.drawCircle(orb + const Offset(9, -9), 3, crater);
+      const crater = 0xE3DBBC;
+      d.blob(ox - 3, oy - 1.5, 2.2, 2, crater);
+      d.blob(ox + 3.5, oy + 3.5, 2.6, 2.3, crater);
+      d.blob(ox + 3.5, oy - 4, 1.4, 1.4, crater);
     }
   }
 
   void _hills() {
-    void ridge(
-      double base,
-      double amp,
-      double freq,
-      double phase,
-      Color top,
-      Color bottom,
-    ) {
-      final path = Path()..moveTo(-w, Scene.shore);
-      for (var x = -w; x <= w + 6; x += 6) {
-        final y =
-            base -
-            amp * (.5 + .5 * math.sin(x * freq + phase)) -
-            amp * .35 * math.sin(x * freq * 2.3 + phase * 1.7);
-        path.lineTo(x, y);
-      }
-      path
-        ..lineTo(w + 6, Scene.shore)
-        ..close();
-      c.drawPath(path, _vertical(base - amp * 1.3, Scene.shore, [top, bottom]));
-    }
-
-    ridge(
-      238,
-      62,
-      .0105,
-      .6,
-      mix(p.hillFar, p.skyMid, .45),
-      mix(p.hillFar, p.skyLow, .75),
-    );
-    ridge(262, 48, .0135, 2.5, p.hillFar, mix(p.hillFar, p.skyLow, .6));
-    ridge(284, 34, .017, 4.4, p.hillNear, mix(p.hillNear, p.skyLow, .45));
-  }
-
-  /// 잎 덩어리: 어두운 붓질부터 밝은 붓질까지 왼쪽 위로 겹쳐 쌓는다.
-  void _foliage(
-    Canvas c,
-    Offset o,
-    double rx,
-    double ry,
-    int seed, {
-    double light = 1,
-  }) {
-    const layers = 5;
-    for (var l = 0; l < layers; l++) {
-      final k = l / (layers - 1);
-      final color = mix(p.treeDark, p.treeLight, k * k * light * .8);
-      final n = (26 + rx * .7).round();
-      for (var i = 0; i < n; i++) {
-        final s = seed + l * 997 + i * 13;
-        final ang = hash(s) * math.pi * 2;
-        final rad = math.sqrt(hash(s + 1)) * (1 - k * .32);
-        final at =
-            o +
-            Offset(
-              math.cos(ang) * rad * rx - k * rx * .16,
-              math.sin(ang) * rad * ry - k * ry * .3,
-            );
-        final r = lerp(7.5, 2.6, k) * (.7 + hash(s + 2) * .7);
-        c.save();
-        c.translate(at.dx, at.dy);
-        c.rotate(hash(s + 3) * 3);
-        c.drawOval(
-          Rect.fromCenter(center: Offset.zero, width: r * 2.1, height: r * 1.3),
-          Paint()
-            ..color = mix(
-              color,
-              p.skyLow,
-              hash(s + 4) * .1,
-            ).withValues(alpha: lerp(1, .8, k)),
-        );
-        c.restore();
+    void ridge(double base, double amp, double freq, double phase, int color) {
+      final light = blend(color, rgbOf(p.skyLow), .35);
+      for (var x = 0; x < w; x++) {
+        final u = x + ox - s.cx;
+        final y = (base -
+                amp * (.5 + .5 * math.sin(u * freq + phase)) -
+                amp * .3 * math.sin(u * freq * 2.3 + phase * 1.7))
+            .round();
+        d.box(x, y, 1, 2, light);
+        d.box(x, y + 2, 1, shore - y, color);
       }
     }
+
+    final far = rgbOf(p.hillFar), near = rgbOf(p.hillNear);
+    ridge(shore * .72, 20, .039, .6, blend(far, rgbOf(p.skyLow), .45));
+    ridge(shore * .8, 15, .05, 2.5, far);
+    ridge(shore * .87, 9, .064, 4.4, near);
   }
 
-  void _treeline(Canvas c) {
-    final n = (w / 26).ceil();
-    // 뒤쪽 줄은 안개에 묻힌 듯 옅게
-    for (var i = -n; i <= n; i++) {
-      final s = 4000 + i * 31;
-      final r = 24 + hash(s) * 16;
-      c.drawOval(
-        Rect.fromCenter(
-          center: Offset(i * 27 + hash(s + 1) * 12, 300 - hash(s + 2) * 16),
-          width: r * 1.8,
-          height: r * 2.4,
-        ),
-        Paint()..color = mix(p.treeDark, p.hillNear, .62),
-      );
+  void _trees() {
+    final dark = rgbOf(p.treeDark), light = rgbOf(p.treeLight);
+    final back = blend(dark, rgbOf(p.hillNear), .5);
+    for (var i = ox ~/ 7 - 2; i < (ox + w) / 7 + 2; i++) {
+      final r = 5 + hash(i + 400) * 4;
+      d.blob(i * 7 - ox + hash(i + 420) * 4, shore - 13 - hash(i + 440) * 6, r,
+          r * 1.3, back);
+      d.box(i * 7 - ox - 3, shore - 13, 12, 13, back);
     }
-    for (var i = -n; i <= n; i++) {
-      final s = i * 53 + 900;
-      // 가운데는 낮게 틔워 하늘과 물이 이어져 보이게 한다.
-      final edge = (i / n).abs();
-      final tall = lerp(20, 52, edge * edge) + hash(s) * 14;
-      _foliage(
-        c,
-        Offset(i * 26 + hash(s + 1) * 14, 342 - tall * .8),
-        24 + hash(s + 2) * 10,
-        tall,
-        s * 17,
-      );
-    }
-  }
-
-  void _farBank(Canvas c) {
-    _treeline(c);
-    final path = Path()..moveTo(-w, 334);
-    for (var x = -w; x <= w + 8; x += 8) {
-      path.lineTo(x, 338 + math.sin(x * .021) * 4);
-    }
-    for (var x = w + 8; x >= -w - 8; x -= 8) {
-      path.lineTo(x, 353 + math.sin(x * .035) * 3 + math.sin(x * .09) * 1.6);
-    }
-    path.close();
-    c.drawPath(
-      path,
-      _vertical(332, 358, [
-        mix(p.grassDark, p.grassLight, .75),
-        mix(p.grassDark, p.grassLight, .2),
-      ]),
-    );
-    _tufts(c, -w, w, 339, 351, (w * 1.6).round(), 9, 60000);
-    _flowers(-w, w, 340, 349, (w * .16).round(), 1.5, 61000);
-  }
-
-  void _tufts(
-    Canvas c,
-    double x0,
-    double x1,
-    double y0,
-    double y1,
-    int n,
-    double len,
-    int seed,
-  ) {
-    for (var i = 0; i < n; i++) {
-      final s = seed + i * 11;
-      final at = Offset(lerp(x0, x1, hash(s)), lerp(y0, y1, i / n));
-      final h = len * (.55 + hash(s + 1) * .9);
-      final lean = (hash(s + 2) - .5) * h * .9;
-      final base = h * .075;
-      c.drawPath(
-        Path()
-          ..moveTo(at.dx - base, at.dy)
-          ..quadraticBezierTo(
-            at.dx - base * .4 + lean * .25,
-            at.dy - h * .6,
-            at.dx + lean,
-            at.dy - h,
-          )
-          ..quadraticBezierTo(
-            at.dx + base * .8 + lean * .3,
-            at.dy - h * .5,
-            at.dx + base,
-            at.dy,
-          )
-          ..close(),
-        Paint()
-          ..color = mix(p.grassDark, p.grassLight, .12 + hash(s + 3) * .85),
-      );
-    }
-  }
-
-  void _flowers(
-    double x0,
-    double x1,
-    double y0,
-    double y1,
-    int n,
-    double r,
-    int seed,
-  ) {
-    const hues = [Color(0xFFFFFDF2), Color(0xFFFFD66B), Color(0xFFF6A6B8)];
-    for (var i = 0; i < n; i++) {
-      final s = seed + i * 9;
-      final at = Offset(lerp(x0, x1, hash(s)), lerp(y0, y1, hash(s + 1)));
-      final color = _lit(hues[(hash(s + 2) * 3).floor()]);
-      final size = r * (.75 + hash(s + 3) * .5);
+    final base = blend(dark, light, .3);
+    final mid = blend(dark, light, .58);
+    d.box(0, shore - 7, w, 7, dark);
+    for (var i = ox ~/ 10 - 2; i < (ox + w) / 10 + 2; i++) {
+      final x = i * 10 - ox + hash(i + 500) * 5;
+      // 가운데는 낮게 틔운다
+      final edge = math.min(1, ((x - s.cx) / s.cx).abs());
+      final r = 6.5 + hash(i + 520) * 2 + edge * 3;
+      final y = shore - 5 - r * .8 - edge * edge * 5;
+      for (var u = (x - r).round(); u <= x + r; u++) {
+        if (u < 0 || u >= w) continue;
+        treeTop[u] = math.min(
+            treeTop[u],
+            (y - r * math.sqrt(math.max(0, 1 - math.pow((u - x) / r, 2))))
+                .round());
+      }
+      d.blob(x, y, r, r, dark);
+      d.box((x - r * .8).round(), y.round(), (r * 1.6).round(), 12, dark);
+      d.blob(x - .8, y - .8, r - 1.4, r - 1.6, base);
+      // 잎 뭉치를 왼쪽 위부터 듬성듬성 얹는다
+      for (var k = 0; k < 7; k++) {
+        final a = -2.5 + (hash(i * 31 + k) - .5) * 3.4;
+        final q = r * (.15 + hash(i * 37 + k) * .5);
+        final u = x + math.cos(a) * q, v = y + math.sin(a) * q;
+        d.blob(u, v, 2.6, 1.7, mid);
+        if (k < 4) d.box(u.round() - 1, v.round() - 1, 2, 1, light);
+      }
       for (var k = 0; k < 5; k++) {
-        final a = k * math.pi * 2 / 5 + hash(s + 4);
-        c.drawCircle(
-          at + Offset(math.cos(a), math.sin(a) * .8) * size,
-          size * .68,
-          Paint()..color = color,
-        );
+        final u = x + (hash(i * 41 + k) - .3) * r * 1.2;
+        d.box(u.round(), (y + r * (.1 + hash(i * 43 + k) * .6)).round(), 2, 1,
+            dark);
       }
-      c.drawCircle(
-        at,
-        size * .5,
-        Paint()..color = _lit(const Color(0xFFEFA83A)),
-      );
     }
   }
-
-  Color _lit(Color c) => Color.from(
-    alpha: 1,
-    red: c.r * p.tint.r,
-    green: c.g * p.tint.g,
-    blue: c.b * p.tint.b,
-  );
 
   void _water() {
-    final area = Rect.fromLTRB(-w, Scene.shore - 6, w, 1000);
-    c.drawRect(
-      area,
-      _vertical(
-        Scene.shore,
-        940,
-        [p.waterFar, p.waterMid, p.waterDeep],
-        [0, .38, 1],
-      ),
-    );
-    // 건너편 숲이 물에 비친 모습
-    c.save();
-    c.clipRect(area);
-    c.saveLayer(
-      area,
-      Paint()
-        ..imageFilter = ui.ImageFilter.blur(sigmaX: 2.5, sigmaY: 9)
-        ..color = const Color(0x80FFFFFF),
-    );
-    c.translate(0, Scene.shore * 2);
-    c.scale(1, -1.15);
-    c.translate(0, -Scene.shore * .15 / 1.15);
-    _treeline(c);
-    c.restore();
-    // 달빛, 햇빛 기둥
-    final x = w * .4;
-    for (var i = 0; i < 46; i++) {
-      final k = i / 46;
-      final y = Scene.shore + 14 + k * 330;
-      final wide = lerp(9, 46, k) * (.4 + hash(i + 70) * .9);
-      c.drawOval(
-        Rect.fromCenter(
-          center: Offset(x + (hash(i + 90) - .5) * lerp(6, 46, k), y),
-          width: wide * 2,
-          height: 2 + k * 2.4,
-        ),
-        Paint()..color = p.glint.withValues(alpha: .34 * (1 - k)),
-      );
+    final far = rgbOf(p.waterFar), mid = rgbOf(p.waterMid);
+    final deep = rgbOf(p.waterDeep);
+    _bands(shore, h, 6,
+        (k) => k < .4 ? blend(far, mid, k / .4) : blend(mid, deep, (k - .4) / .6));
+    // 물에 비친 숲: 아래로 갈수록 줄이 성기게 끊긴다
+    final tree = blend(rgbOf(p.treeDark), rgbOf(p.treeLight), .4);
+    for (var y = 0; y < 34; y++) {
+      if (y > 9 && y % 4 == 3 || y > 19 && y % 2 == 1) continue;
+      final shift = (math.sin(y * 1.3) * (y / 11)).round();
+      for (var x = 0; x < w; x++) {
+        final u = (x + shift).clamp(0, w - 1);
+        if (shore - treeTop[u] > y * .95) {
+          final at = d.at(x, shore + y);
+          d.set(x, shore + y, blend(at, tree, .36 - y * .006));
+        }
+      }
     }
-    // 붓결
-    for (var i = 0; i < (w * .75).round(); i++) {
-      final s = 20000 + i * 7;
-      final k = math.pow(hash(s), .8).toDouble();
-      final y = lerp(Scene.shore + 8, 930, k);
-      final len = lerp(16, 90, k) * (.5 + hash(s + 1));
-      final bright = hash(s + 3) > .5;
-      c.drawOval(
-        Rect.fromCenter(
-          center: Offset((hash(s + 2) * 2 - 1) * w, y),
-          width: len,
-          height: lerp(1, 4.5, k),
-        ),
-        Paint()
-          ..color = (bright ? mix(p.waterFar, p.waterMid, k * .6) : p.waterDeep)
-              .withValues(alpha: bright ? .2 : .13),
-      );
+    // 잔물결
+    for (var i = 0; i < w * h / 420; i++) {
+      final k = hash(i + 200 + page * 991);
+      final y = shore + 8 + (k * (h * .9 - shore)).floor();
+      final x = (hash(i + 210 + page * 991) * w).floor();
+      final n = 4 + (hash(i + 220) * (4 + k * 9)).floor();
+      final c = i % 3 == 0 ? rgbOf(p.waterDeep) : rgbOf(p.waterFar);
+      for (var u = x; u < x + n; u++) {
+        if (u < w) d.set(u, y, blend(d.at(u, y), c, .55));
+      }
     }
-    // 물속 조약돌과 물풀이 앞쪽에서만 어렴풋이
-    for (var i = 0; i < (w * .22).round(); i++) {
-      final s = 30000 + i * 7;
-      final y = lerp(800, 925, math.sqrt(hash(s)));
-      final r = 6 + hash(s + 1) * 13;
-      c.drawOval(
-        Rect.fromCenter(
-          center: Offset((hash(s + 2) * 2 - 1) * w, y),
-          width: r * 2,
-          height: r * 1.1,
-        ),
-        Paint()
-          ..color = mix(
-            p.waterDeep,
-            hash(s + 3) > .5 ? p.grassLight : p.skyTop,
-            .28,
-          ).withValues(alpha: .4 * smooth(790, 900, y))
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.6),
-      );
-    }
-    c.restore();
   }
 
-  double _nearEdge(double x) =>
-      924 - 34 * math.pow((x / w).abs(), 2.2) + math.sin(x * .03) * 5;
+  void _farBank() {
+    final dark = rgbOf(p.grassDark), light = rgbOf(p.grassLight);
+    d.box(0, shore - 4, w, 4, light);
+    d.box(0, shore, w, 1, dark);
+    for (var x = 0; x < w; x++) {
+      if (hash(x + ox + 600) > .55) d.box(x, shore - 6, 1, 3, light);
+      if (hash(x + ox + 620) > .7) d.box(x, shore - 3, 1, 2, dark);
+      if ((x + ox) ~/ 4 % 3 != 0) d.set(x, shore + 1, dark);
+      if (hash(x + ox + 640) > .93) d.set(x, shore - 5, _flower(x + ox));
+    }
+  }
+
+  int _flower(int i) {
+    final c = const [0xFFF8E4, 0xFFD66B, 0xFFB7CB][(hash(i + 7) * 3).floor()];
+    return lit(c);
+  }
+
+  int lit(int c) => rgbOf(ui.Color.from(
+      alpha: 1,
+      red: (c >> 16) / 255 * p.tint.r,
+      green: (c >> 8 & 255) / 255 * p.tint.g,
+      blue: (c & 255) / 255 * p.tint.b));
+
+  int _edge(int x) =>
+      (h * .925 -
+              math.pow((x - s.cx) / s.cx, 2) * h * .028 +
+              math.sin((x + ox) * .11) * 1.6)
+          .round();
 
   void _nearBank() {
-    final path = Path()..moveTo(-w, 1002);
-    final rim = Path();
-    for (var x = -w; x <= w + 6; x += 6) {
-      path.lineTo(x, _nearEdge(x));
-      x == -w ? rim.moveTo(x, _nearEdge(x)) : rim.lineTo(x, _nearEdge(x));
+    final dark = rgbOf(p.grassDark), light = rgbOf(p.grassLight);
+    final mid = blend(dark, light, .55);
+    final shade = blend(rgbOf(p.waterDeep), dark, .35);
+    for (var x = 0; x < w; x++) {
+      final y = _edge(x);
+      d.box(x, y - 2, 1, 3, shade);
+      d.box(x, y, 1, h - y, mid);
     }
-    path
-      ..lineTo(w + 6, 1002)
-      ..close();
-    c.drawPath(
-      rim,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 26
-        ..color = p.waterDeep.withValues(alpha: .55)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9),
-    );
-    c.drawPath(
-      path,
-      _vertical(895, 1000, [
-        mix(p.grassDark, p.grassLight, .42),
-        mix(p.grassDark, p.waterDeep, .25),
-      ]),
-    );
     // 물가 돌
-    for (var i = 0; i < (w / 13).round(); i++) {
-      final s = 40000 + i * 13;
-      final x = (hash(s) * 2 - 1) * w;
-      _stone(Offset(x, _nearEdge(x) + 3), 7 + hash(s + 1) * 12, s);
+    for (var i = 0; i < w / 15; i++) {
+      final x = hash(i + 700 + page * 577) * w;
+      final y = _edge(x.round()) + 1.0;
+      final r = 2.8 + hash(i + 720) * 3;
+      d.blob(x, y, r + .6, r * .72, lit(0xB2BCB4), lit(0x7D8D8B));
+      d.box((x - r * .5).round(), (y - r * .42).round(), r.round(), 1,
+          lit(0xDDE3D8));
     }
-    for (var row = 0; row < 6; row++) {
-      final n = (w * .62).round();
-      for (var i = 0; i < n; i++) {
-        final s = 50000 + row * 5000 + i;
-        final x = (hash(s) * 2 - 1) * w;
-        final y = _nearEdge(x) + 9 + row * 17;
-        _tufts(c, x, x, y, y, 1, 17 + row * 4, s * 3);
-      }
-      if (row == 1 || row == 3) {
-        _flowers(
-          -w,
-          w,
-          942 + row * 9,
-          962 + row * 9,
-          (w * .07).round(),
-          3.1,
-          70000 + row * 500,
-        );
-      }
+    // 풀포기
+    for (var i = 0; i < w * .95; i++) {
+      final x = (hash(i + 800 + page * 577) * w).floor();
+      final top = _edge(x) + 2;
+      final y = top + (i / (w * .95) * (h - top)).round();
+      final c = hash(i + 820) > .5 ? light : dark;
+      final tall = 3 + (hash(i + 840) * 4).floor();
+      d.box(x, y - tall, 1, tall, c);
+      d.box(x - 1, y - tall + 2, 1, tall - 2, c);
+      if (i.isEven) d.box(x + 1, y - tall ~/ 2 - 1, 1, tall ~/ 2 + 1, c);
     }
-  }
-
-  void _stone(Offset o, double r, int seed) {
-    final base = _lit(
-      mix(const Color(0xFF8E9C95), const Color(0xFFB8B29F), hash(seed + 5)),
-    );
-    final rect = Rect.fromCenter(center: o, width: r * 2.2, height: r * 1.4);
-    c.drawOval(
-      rect,
-      Paint()
-        ..shader = ui.Gradient.linear(
-          rect.topLeft,
-          rect.bottomRight,
-          [
-            mix(base, const Color(0xFFFFFFFF), .32 * (1 - p.night * .7)),
-            base,
-            mix(base, p.waterDeep, .6),
-          ],
-          [0, .45, 1],
-        ),
-    );
-  }
-
-  /// 종이 질감. 매끈한 그라데이션의 플라스틱 느낌을 죽인다.
-  void _grain() {
-    for (var i = 0; i < (w * 11).round(); i++) {
-      final dark = hash(i + 80000) > .5;
-      c.drawCircle(
-        Offset((hash(i + 81000) * 2 - 1) * w, hash(i * 3 + 82000) * 1000),
-        .5 + hash(i + 83000) * .8,
-        Paint()
-          ..color = (dark ? const Color(0xFF0B2230) : const Color(0xFFFFFFFF))
-              .withValues(alpha: .028),
-      );
+    for (var i = 0; i < w / 10; i++) {
+      final x = (hash(i + 900 + page * 577) * w).floor();
+      final y = _edge(x) + 4 + (hash(i + 920) * (h * .05)).floor();
+      final c = _flower(i + 60);
+      for (final (dx, dy) in const [(1, 0), (-1, 0), (0, 1), (0, -1)]) {
+        d.set(x + dx, y + dy, c);
+      }
+      d.set(x, y, lit(0xF4A83C));
     }
   }
 }

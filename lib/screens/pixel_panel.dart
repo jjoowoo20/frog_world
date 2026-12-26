@@ -1,0 +1,157 @@
+import 'package:flutter/material.dart';
+
+import '../art/dots.dart';
+
+const inkColor = Color(0xFF000000 | ink);
+const paperColor = Color(0xFFFFF9EC);
+
+/// 한글이 단어 중간에서 줄바꿈되지 않게 글자 사이를 붙여 둔다.
+String keepWords(String s) =>
+    s.split(' ').map((w) => w.split('').join('\u2060')).join(' ');
+
+/// 모서리를 한 칸씩 깎은 도트 테두리.
+class PixelBorder extends ShapeBorder {
+  const PixelBorder({this.step = 3, this.color = inkColor});
+
+  final double step;
+  final Color color;
+
+  @override
+  EdgeInsetsGeometry get dimensions => EdgeInsets.all(step);
+
+  Path _notched(Rect r, double cut) => Path()
+    ..moveTo(r.left + cut, r.top)
+    ..lineTo(r.right - cut, r.top)
+    ..lineTo(r.right - cut, r.top + cut)
+    ..lineTo(r.right, r.top + cut)
+    ..lineTo(r.right, r.bottom - cut)
+    ..lineTo(r.right - cut, r.bottom - cut)
+    ..lineTo(r.right - cut, r.bottom)
+    ..lineTo(r.left + cut, r.bottom)
+    ..lineTo(r.left + cut, r.bottom - cut)
+    ..lineTo(r.left, r.bottom - cut)
+    ..lineTo(r.left, r.top + cut)
+    ..lineTo(r.left + cut, r.top + cut)
+    ..close();
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) =>
+      _notched(rect, step);
+
+  @override
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
+      _notched(rect.deflate(step), step);
+
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
+    // Path.combine은 웹에서 안쪽까지 칠해 버려서, 네모 여덟 개로 두른다.
+    final p = Paint()
+      ..color = color
+      ..isAntiAlias = false;
+    final r = rect, s = step;
+    for (final edge in [
+      Rect.fromLTWH(r.left + s, r.top, r.width - s * 2, s),
+      Rect.fromLTWH(r.left + s, r.bottom - s, r.width - s * 2, s),
+      Rect.fromLTWH(r.left, r.top + s, s, r.height - s * 2),
+      Rect.fromLTWH(r.right - s, r.top + s, s, r.height - s * 2),
+      Rect.fromLTWH(r.left + s, r.top + s, s, s),
+      Rect.fromLTWH(r.right - s * 2, r.top + s, s, s),
+      Rect.fromLTWH(r.left + s, r.bottom - s * 2, s, s),
+      Rect.fromLTWH(r.right - s * 2, r.bottom - s * 2, s, s),
+    ]) {
+      canvas.drawRect(edge, p);
+    }
+  }
+
+  @override
+  ShapeBorder scale(double t) => PixelBorder(step: step * t, color: color);
+}
+
+class PixelPanel extends StatelessWidget {
+  const PixelPanel({
+    super.key,
+    required this.child,
+    this.color = paperColor,
+    this.padding = EdgeInsets.zero,
+    this.onTap,
+  });
+
+  final Widget child;
+  final Color color;
+  final EdgeInsetsGeometry padding;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: color,
+        shape: const PixelBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(padding: padding, child: child),
+        ),
+      );
+}
+
+/// 도트 그림 아이콘.
+class PixelIcon extends StatelessWidget {
+  const PixelIcon(this.name, this.art, this.colors, {super.key, this.dot = 2});
+
+  static const book = PixelIcon('book', [
+    '.####.####.',
+    '#wwww#wwww#',
+    '#wggw#wggw#',
+    '#wwww#wwww#',
+    '#wggw#wggw#',
+    '#wwww#wwww#',
+    '#rrrr#rrrr#',
+    '.#########.',
+  ], {'w': 0xFFFFFF, 'g': 0x7FBF62, 'r': 0xE0695A});
+
+  static const back = PixelIcon('back', [
+    '...#...',
+    '..##...',
+    '.######',
+    '#######',
+    '.######',
+    '..##...',
+    '...#...',
+  ], {});
+
+  static const turn = PixelIcon('turn', [
+    '....##.',
+    '...#w#.',
+    '..#ww#.',
+    '.#www#.',
+    '#wwww#.',
+    '.#www#.',
+    '..#ww#.',
+    '...#w#.',
+    '....##.',
+  ], {'w': 0xFFF9EC}, dot: 3);
+
+  final String name;
+  final List<String> art;
+  final Map<String, int> colors;
+  final double dot;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+      size: Size(art.first.length * dot, art.length * dot),
+      painter: _IconPainter(this));
+}
+
+class _IconPainter extends CustomPainter {
+  const _IconPainter(this.icon);
+
+  final PixelIcon icon;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(icon.dot);
+    Sprite.art(('icon', icon.name), icon.art, icon.colors).draw(canvas, 0, 0);
+  }
+
+  @override
+  bool shouldRepaint(_IconPainter old) => old.icon.name != icon.name;
+}

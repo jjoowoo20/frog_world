@@ -51,13 +51,19 @@ class PondController extends ChangeNotifier {
     return null;
   }
 
-  /// 0..1. 화면에는 숫자가 아니라 풀숲 흔들림으로만 드러난다.
+  /// 0..1. 가까울수록 풀숲이 더 흔들린다.
   double get approach {
     final n = next;
     if (n == null) return 0;
     final wait = waitFor(n.id);
     if (wait == Duration.zero) return 1;
     return math.min(1, _waited.inMilliseconds / wait.inMilliseconds);
+  }
+
+  /// 다음 개구리가 올 때까지 남은 실제 시간. 모두 만났다면 null.
+  Duration? get remaining {
+    final n = next;
+    return n == null ? null : (waitFor(n.id) - _waited) * (1 / speed);
   }
 
   bool get someoneWaiting => next != null && approach >= 1;

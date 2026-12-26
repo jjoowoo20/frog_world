@@ -34,20 +34,20 @@ class PondPalette {
   final double night;
 
   static const _night = PondPalette(
-    skyTop: Color(0xFF10193A),
-    skyMid: Color(0xFF22335F),
-    skyLow: Color(0xFF4A6288),
-    hillFar: Color(0xFF344B72),
-    hillNear: Color(0xFF223A57),
-    treeDark: Color(0xFF0E2233),
-    treeLight: Color(0xFF2C5560),
-    grassDark: Color(0xFF112B33),
-    grassLight: Color(0xFF356059),
-    waterFar: Color(0xFF3A587A),
-    waterMid: Color(0xFF1D3C58),
-    waterDeep: Color(0xFF0F2540),
+    skyTop: Color(0xFF1B2350),
+    skyMid: Color(0xFF2C3A6E),
+    skyLow: Color(0xFF4F6796),
+    hillFar: Color(0xFF3C5283),
+    hillNear: Color(0xFF2D4470),
+    treeDark: Color(0xFF1C3350),
+    treeLight: Color(0xFF35586E),
+    grassDark: Color(0xFF213F55),
+    grassLight: Color(0xFF3F6C70),
+    waterFar: Color(0xFF4A6C98),
+    waterMid: Color(0xFF31507F),
+    waterDeep: Color(0xFF253E6A),
     glint: Color(0xFFCFE2FF),
-    tint: Color(0xFF7F94C6),
+    tint: Color(0xFF9AACDC),
     night: 1,
   );
   static const _dawn = PondPalette(
@@ -68,18 +68,18 @@ class PondPalette {
     night: .12,
   );
   static const _day = PondPalette(
-    skyTop: Color(0xFF7CC3E6),
-    skyMid: Color(0xFFB4E0EC),
-    skyLow: Color(0xFFF0F7DF),
-    hillFar: Color(0xFFA6CFD2),
-    hillNear: Color(0xFF82B9A2),
-    treeDark: Color(0xFF2F7258),
-    treeLight: Color(0xFFA2CE6C),
-    grassDark: Color(0xFF357A4B),
-    grassLight: Color(0xFFB9DB6E),
-    waterFar: Color(0xFFBFE6DC),
-    waterMid: Color(0xFF5FB3AC),
-    waterDeep: Color(0xFF2A7D85),
+    skyTop: Color(0xFF8CCBEA),
+    skyMid: Color(0xFFB2E1F0),
+    skyLow: Color(0xFFE6F6E4),
+    hillFar: Color(0xFFB3DAD6),
+    hillNear: Color(0xFF93C9B4),
+    treeDark: Color(0xFF4F9468),
+    treeLight: Color(0xFF93CB78),
+    grassDark: Color(0xFF6BAA5C),
+    grassLight: Color(0xFFA6D67E),
+    waterFar: Color(0xFFB4E4DC),
+    waterMid: Color(0xFF8FD0D2),
+    waterDeep: Color(0xFF72BAC8),
     glint: Color(0xFFFFFFFF),
     tint: Color(0xFFFFFFFF),
     night: 0,
@@ -90,8 +90,8 @@ class PondPalette {
     skyLow: Color(0xFFFFD795),
     hillFar: Color(0xFFC08D9E),
     hillNear: Color(0xFF8B7387),
-    treeDark: Color(0xFF3C4B55),
-    treeLight: Color(0xFFC49A5C),
+    treeDark: Color(0xFF454A66),
+    treeLight: Color(0xFFB08A72),
     grassDark: Color(0xFF3F5A48),
     grassLight: Color(0xFFCDB061),
     waterFar: Color(0xFFF9C594),
@@ -121,6 +121,13 @@ class PondPalette {
       if (hour >= h0 && hour <= h1) return _mix(a, b, (hour - h0) / (h1 - h0));
     }
     return _night;
+  }
+
+  /// 색이 같은 시각끼리는 같은 값. 배경을 다시 그릴지 정하는 데 쓴다.
+  static int stepOf(double hour) {
+    if (hour <= 4.8 || hour >= 20.3) return -1;
+    if (hour >= 8.5 && hour <= 16.3) return -2;
+    return (hour * 30).floor();
   }
 
   static PondPalette _mix(PondPalette a, PondPalette b, double t) {
