@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import '../game/decor.dart';
 import '../game/frog_catalog.dart';
 
 /// 연못 한 페이지: 어느 존이고 누가 앉는지.
@@ -97,19 +98,116 @@ class Scene {
     }
   }
 
-  int pageOf(FrogId id) => _pageOf[id]!;
+  /// 놓인 소품과, 그걸 쓰러 이사 간 단골.
+  Map<DecorId, Offset> decor = const {};
+  Map<FrogId, Offset> _moved = const {};
+
+  /// 저장된 자리를 이 화면의 칸으로 옮겨 놓는다. 막힌 자리면 가까운 빈 곳으로.
+  void furnish(Map<DecorId, DecorSpot> placed, bool Function(FrogId) hasMet) {
+    decor = {};
+    for (final MapEntry(key: id, value: spot) in placed.entries) {
+      decor[id] = _freeNear(_fromSpot(spot), spot.zone);
+    }
+    _moved = {
+      for (final MapEntry(key: id, value: at) in decor.entries)
+        if (hasMet(decorOf(id).regular)) decorOf(id).regular: at,
+    };
+  }
+
+  (int, int) _pagesOf(Rarity zone) => (
+        firstPageOf(zone),
+        pages.where((p) => p.zone == zone).length,
+      );
+
+  Offset _fromSpot(DecorSpot s) {
+    final (first, count) = _pagesOf(s.zone);
+    return Offset(((first + s.x * count) * w).roundToDouble(),
+        (s.y * h).roundToDouble());
+  }
+
+  DecorSpot toSpot(Offset at) {
+    final zone = pages[(at.dx / w).floor()].zone;
+    final (first, count) = _pagesOf(zone);
+    return (zone: zone, x: (at.dx / w - first) / count, y: at.dy / h);
+  }
+
+  /// 소품을 놓을 수 있는 물 위인지. [moving]은 지금 옮기는 소품.
+  bool canPlace(Offset at, {DecorId? moving}) {
+    final page = (at.dx / w).floor();
+    if (page < 0 || page >= pages.length) return false;
+    final x = at.dx - page * w, bush = bushOf(page);
+    if (x < 27 || x > w - 27) return false;
+    if (at.dy < h * .47 || at.dy > h * .87) return false;
+    bool near(Offset o, double dx, double dy) =>
+        (at.dx - o.dx).abs() < dx && (at.dy - o.dy).abs() < dy;
+    if (near(bush, 50, 34)) return false;
+    for (final id in pages[page].frogs) {
+      // 뒤에 앉은 개구리를 소품이 가리지 않게 앞쪽으로 더 넉넉히 뗀다.
+      final o = seatOf(id);
+      if (near(o, 32, at.dy >= o.dy ? 28 : 17)) return false;
+    }
+    for (final MapEntry(key: id, value: o) in decor.entries) {
+      if (id != moving && near(o, 50, 30)) return false;
+    }
+    return true;
+  }
+
+  Offset _freeNear(Offset at, Rarity zone) {
+    if (canPlace(at)) return at;
+    final (first, count) = _pagesOf(zone);
+    var best = at, bestGap = double.infinity;
+    for (var x = first * w + 27.0; x < (first + count) * w; x += 3) {
+      for (var y = (h * .47).ceilToDouble(); y < h * .87; y += 3) {
+        final o = Offset(x, y), gap = (o - at).distance;
+        if (gap < bestGap && canPlace(o)) {
+          best = o;
+          bestGap = gap;
+        }
+      }
+    }
+    return best;
+  }
+
+  /// [page]에서 화면 가운데에 가장 가까운 빈자리.
+  Offset? freeSpotOn(int page, {DecorId? moving}) {
+    final middle = Offset((page + .5) * w, h * .66);
+    Offset? best;
+    var bestGap = double.infinity;
+    for (var x = page * w + 27.0; x < (page + 1) * w - 27; x += 3) {
+      for (var y = (h * .47).ceilToDouble(); y < h * .87; y += 3) {
+        final o = Offset(x, y), gap = (o - middle).distance;
+        if (gap < bestGap && canPlace(o, moving: moving)) {
+          best = o;
+          bestGap = gap;
+        }
+      }
+    }
+    return best;
+  }
+
+  bool hasMoved(FrogId id) => _moved.containsKey(id);
+
+  int pageOf(FrogId id) =>
+      _moved.containsKey(id) ? _moved[id]!.dx ~/ w : _pageOf[id]!;
 
   /// 존의 첫 페이지.
   int firstPageOf(Rarity zone) => pages.indexWhere((p) => p.zone == zone);
 
-  /// 개구리가 앉는 자리(발밑). 첫 페이지 왼쪽 위가 원점.
-  Offset spotOf(FrogId id) => _spots[id]!;
+  /// 개구리가 지금 사는 곳(발밑). 첫 페이지 왼쪽 위가 원점.
+  Offset spotOf(FrogId id) => _moved[id] ?? _spots[id]!;
+
+  /// 이사 가기 전의 원래 자리.
+  Offset seatOf(FrogId id) => _spots[id]!;
 
   /// 놀러 온 개구리가 연잎을 대는 자리. 주인 가까이, 남의 자리는 피해서.
   /// [taken]은 이미 다른 손님이 차지한 곳.
   Offset visitSpot(FrogId host, [List<Offset> taken = const []]) {
     final page = pageOf(host), home = spotOf(host), bush = bushOf(page);
-    final seats = [for (final id in pages[page].frogs) spotOf(id), ...taken];
+    final seats = [
+      for (final id in pages[page].frogs) seatOf(id),
+      ...decor.values,
+      ...taken,
+    ];
     var best = home, bestScore = double.negativeInfinity;
     for (var x = page * w + 24.0; x <= (page + 1) * w - 24; x += 4) {
       for (var y = (h * .5).roundToDouble(); y <= h * .84; y += 4) {

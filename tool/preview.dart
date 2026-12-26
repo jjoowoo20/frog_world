@@ -9,8 +9,10 @@ import 'package:frog_world/art/frog_actor.dart';
 import 'package:frog_world/art/palette.dart';
 import 'package:frog_world/art/pond_painter.dart';
 import 'package:frog_world/art/scene.dart';
+import 'package:frog_world/game/decor.dart';
 import 'package:frog_world/game/frog_catalog.dart';
 import 'package:frog_world/game/incidents.dart';
+import 'package:frog_world/game/weather.dart';
 
 Future<void> _save(String name, Size size, void Function(Canvas) draw) async {
   final r = ui.PictureRecorder();
@@ -70,6 +72,50 @@ void main() {
         await _pond('page$page', phone, page.isEven ? 11 : 12, all(6 + page * 3),
             page: page);
       }
+      // 소품: 위는 단골이 쓰는 모습, 아래는 그 소품에서 벌어지는 사건
+      {
+        const size = Size(390, 844);
+        final s = Scene(size, 1);
+        await _save('decor', const Size(1600, 1760), (c) {
+          for (var k = 0; k < 8; k++) {
+            final d = decorCatalog[k];
+            final story = incidents.firstWhere((i) => i.decor == d.id);
+            for (final live in [false, true]) {
+              final page = s.firstPageOf(specOf(d.regular).rarity);
+              s
+                ..furnish(const {}, (_) => true)
+                ..furnish({d.id: s.toSpot(s.freeSpotOn(page)!)}, (_) => true);
+              final back = PondBackdrop(s, PondPalette.at(k == 6 ? 22 : 12));
+              final m = all(k == 2 ? 22.5 : 13.0 + k)
+                ..openPages = s.pages.length
+                ..camera = page * s.w + 0.0;
+              if (live) {
+                m
+                  ..begin(story, s)
+                  ..incidentAge = const [9.5, 11, 8, 8, 6.8, 9, 6, 9.5][k] + 0.0;
+              }
+              c.save();
+              c.translate(k % 4 * 400.0, k ~/ 4 * 880.0 + (live ? 440 : 0));
+              c.clipRect(const Rect.fromLTWH(0, 0, 390, 430));
+              c.translate(0, -360);
+              PondPainter(
+                      moment: m,
+                      backdrop: back,
+                      ratio: 1,
+                      repaint: ValueNotifier(0))
+                  .paint(c, size);
+              c.restore();
+            }
+          }
+        });
+      }
+      await _pond('rain', phone, 14, all(9)
+        ..weather = Weather.rain
+        ..flyBorn = 2
+        ..flySeed = 3
+        ..caught = (const Offset(60, 120), 8.6)
+        ..fed = (FrogId.tree, 8.2, true));
+      await _pond('snow', phone, 20, all(9)..weather = Weather.snow);
       // 사건마다 가장 볼만한 순간
       const peak = {
         IncidentId.flyDuel: 5.0, IncidentId.leafBlanket: 7.0,

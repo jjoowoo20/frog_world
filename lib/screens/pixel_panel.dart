@@ -129,6 +129,46 @@ class PixelIcon extends StatelessWidget {
     '...##...',
   ], {});
 
+  static const lantern = PixelIcon('lantern', [
+    '...##...',
+    '..#..#..',
+    '.######.',
+    '#yyyyyy#',
+    '#yyoyyy#',
+    '#yooyyy#',
+    '#yyyyyy#',
+    '.######.',
+  ], {'y': 0xF7DD85, 'o': 0xF07A3C});
+
+  static const heart = PixelIcon('heart', [
+    '.##.##.',
+    '#ff#ff#',
+    '#fffff#',
+    '#fffff#',
+    '.#fff#.',
+    '..#f#..',
+    '...#...',
+  ], {'f': 0xF27F9B});
+
+  static const noHeart = PixelIcon('noheart', [
+    '.##.##.',
+    '#ff#ff#',
+    '#fffff#',
+    '#fffff#',
+    '.#fff#.',
+    '..#f#..',
+    '...#...',
+  ], {'f': 0xE3E3DA});
+
+  static const fly = PixelIcon('fly', [
+    '.ww.ww.',
+    '.ww.ww.',
+    '..###..',
+    '.#w#w#.',
+    '.#####.',
+    '..###..',
+  ], {'w': 0xBFD6E2});
+
   static const lock = PixelIcon('lock', [
     '..###..',
     '.#...#.',
@@ -180,16 +220,52 @@ class _IconPainter extends CustomPainter {
 
 /// 새로 적힌 목격담이 있다는 작은 표시.
 class FreshDot extends StatelessWidget {
-  const FreshDot({super.key});
+  const FreshDot({super.key, this.label = '새 목격담'});
+
+  final String label;
 
   @override
   Widget build(BuildContext context) => Semantics(
-        label: '새 목격담',
+        label: label,
         child: Container(
           width: 8,
           height: 8,
           margin: const EdgeInsets.only(left: 7),
           color: const Color(0xFFE0695A),
+        ),
+      );
+}
+
+class PixelButton extends StatelessWidget {
+  const PixelButton(this.label,
+      {super.key, required this.onTap, this.icon, this.quiet = false});
+
+  final String label;
+  final VoidCallback? onTap;
+  final PixelIcon? icon;
+
+  /// 덜 중요한 쪽.
+  final bool quiet;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        child: PixelPanel(
+          onTap: onTap,
+          color: onTap == null
+              ? const Color(0xFFD9DDD8)
+              : quiet
+                  ? paperColor
+                  : const Color(0xFFCDE8A6),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (icon != null) ...[icon!, const SizedBox(width: 7)],
+            Text(label,
+                style: TextStyle(
+                    color: inkColor.withValues(alpha: onTap == null ? .6 : 1),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800)),
+          ]),
         ),
       );
 }

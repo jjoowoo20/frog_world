@@ -1,3 +1,4 @@
+import 'decor.dart';
 import 'frog_catalog.dart';
 
 /// 개구리들끼리 벌이는 작은 사건. 연못을 켜 둔 채 보고 있던 사람만 목격한다.
@@ -18,6 +19,14 @@ enum IncidentId {
   leak,
   bootOwner,
   wish,
+  hammockFull,
+  concert,
+  slideStuck,
+  giantBug,
+  fireplace,
+  shower,
+  lampRival,
+  dizzy,
 }
 
 /// [at]초에 [who]가 폴짝 뛰며 [text]라고 말한다. 비어 있으면 뛰기만 한다.
@@ -39,6 +48,7 @@ class Incident {
     required this.beats,
     this.length = 14,
     this.onTop = false,
+    this.decor,
   });
 
   final IncidentId id;
@@ -57,6 +67,9 @@ class Incident {
 
   /// 손님이 주인 위에 올라탄다.
   final bool onTop;
+
+  /// 이 소품이 놓여 있어야 벌어진다. 주인은 그 소품의 단골이다.
+  final DecorId? decor;
 
   FrogId get host => cast.first;
 
@@ -273,6 +286,120 @@ const incidents = <Incident>[
       Beat(5.4, FrogId.moon, '소원 빌어. 작은 걸로.'),
       Beat(9, FrogId.grandpa, '…다 빌었네.'),
       Beat(12, FrogId.moon, '나도.'),
+    ],
+  ),
+  Incident(
+    id: IncidentId.hammockFull,
+    title: '해먹 정원 초과',
+    tale: '한 마리용 해먹이었다. 아무도 일어날 생각이 없었다.',
+    hint: '해먹 옆에서 하품 소리가 난다.',
+    decor: DecorId.hammock,
+    cast: [FrogId.sleepy, FrogId.yawn],
+    beats: [
+      Beat(2.4, FrogId.yawn, '자리 좀… 하암…'),
+      Beat(5.4, FrogId.sleepy, 'zzz… 좁아…'),
+      Beat(8.2, FrogId.yawn, '그럼 옆에서 잘게.'),
+      Beat(11, FrogId.sleepy, '…잘 자.'),
+    ],
+  ),
+  Incident(
+    id: IncidentId.concert,
+    title: '첫 단독 콘서트',
+    tale: '한 음으로 앙코르까지 갔다. 관객은 둘, 전석 매진.',
+    hint: '무대에는 관객이 필요하다.',
+    decor: DecorId.stage,
+    cast: [FrogId.pond, FrogId.kid, FrogId.blush],
+    beats: [
+      Beat(2.4, FrogId.pond, '와 줘서 고맙습니다! 개굴!'),
+      Beat(5, FrogId.kid, '우와 멋있다!!'),
+      Beat(7.4, FrogId.blush, '누, 눈 마주쳤어요…'),
+      Beat(9.4, FrogId.pond, '앙코르? 개굴!!'),
+      Beat(11.6, FrogId.kid),
+    ],
+  ),
+  Incident(
+    id: IncidentId.slideStuck,
+    title: '미끄럼틀 교통 체증',
+    tale: '중간에 멈춘 건 미끄럼틀이 아니라 배였다.',
+    hint: '줄이 줄어들지 않는 이유가 있다.',
+    decor: DecorId.slide,
+    onTop: true,
+    cast: [FrogId.kid, FrogId.chubby],
+    beats: [
+      Beat(2.4, FrogId.chubby, '나도 한 번만 타 볼게.'),
+      Beat(5.2, FrogId.kid, '빨리 내려가!'),
+      Beat(7.6, FrogId.chubby, '…안 내려가져.'),
+      Beat(10.4, FrogId.kid, '내가 밀어 줄게! 으쌰!'),
+    ],
+  ),
+  Incident(
+    id: IncidentId.giantBug,
+    title: '초대형 벌레 발견',
+    tale: '렌즈에 붙은 벌레였다. 둘은 아직도 우주 생물이라고 믿는다.',
+    hint: '망원경 끝에 뭔가 붙어 있다.',
+    decor: DecorId.telescope,
+    cast: [FrogId.lotus, FrogId.tree],
+    beats: [
+      Beat(2.4, FrogId.lotus, '저, 저기 엄청 큰 게…'),
+      Beat(5, FrogId.tree, '뭐?! 비켜 봐.'),
+      Beat(7.6, FrogId.tree, '저건… 한 달 치다.'),
+      Beat(10.6, FrogId.lotus, '우주 벌레인가 봐요…'),
+    ],
+  ),
+  Incident(
+    id: IncidentId.fireplace,
+    title: '불멍 거리 두기',
+    tale: '따뜻한 건 좋은데 녹는 건 싫다. 그래서 멀리서 고구마만 받았다.',
+    hint: '불을 무서워하는 손님이 온다.',
+    decor: DecorId.campfire,
+    cast: [FrogId.chubby, FrogId.snowman],
+    beats: [
+      Beat(2.4, FrogId.snowman, '여기까지가 한계야.'),
+      Beat(5, FrogId.chubby, '고구마 던져 줄까?'),
+      Beat(8.4, FrogId.snowman, '앗 뜨거! 맛있다!'),
+      Beat(11, FrogId.chubby, '한입만 남겨 줘.'),
+    ],
+  ),
+  Incident(
+    id: IncidentId.shower,
+    title: '누구세요',
+    tale: '진흙이 씻기자 처음 보는 개구리가 나왔다. 본인도 놀랐다.',
+    hint: '분수 밑에서 누가 달라진다.',
+    decor: DecorId.fountain,
+    cast: [FrogId.drop, FrogId.mud],
+    beats: [
+      Beat(2.4, FrogId.mud, '잠깐 지나갈게.'),
+      Beat(5.6, FrogId.mud, '어, 어어, 씻긴다!'),
+      Beat(8.4, FrogId.drop, '…누구세요?'),
+      Beat(10.8, FrogId.mud, '나야. 나라니까.'),
+    ],
+  ),
+  Incident(
+    id: IncidentId.lampRival,
+    title: '밝기 대결',
+    tale: '진 쪽도 이긴 쪽도 결국 책을 같이 봤다.',
+    hint: '불빛이 두 개가 되는 밤.',
+    decor: DecorId.lamp,
+    cast: [FrogId.book, FrogId.firefly],
+    beats: [
+      Beat(2.4, FrogId.firefly, '그 등, 나보다 밝아?'),
+      Beat(5, FrogId.book, '둘 다 끄지 마. 읽는 중이야.'),
+      Beat(7.8, FrogId.firefly, '깜빡! 깜빡깜빡!'),
+      Beat(10.6, FrogId.book, '…딱 좋네. 거기 있어.'),
+    ],
+  ),
+  Incident(
+    id: IncidentId.dizzy,
+    title: '어지러운 비행',
+    tale: '바람개비를 따라 돌다가 벌이 먼저 졌다.',
+    hint: '빙글빙글 도는 걸 따라 돌면.',
+    decor: DecorId.pinwheel,
+    cast: [FrogId.scarf, FrogId.bee],
+    beats: [
+      Beat(2.4, FrogId.bee, '저거보다 내가 빨라. 붕.'),
+      Beat(5.4, FrogId.scarf, '오, 도네. 돈다.'),
+      Beat(8.4, FrogId.bee, '세상이… 돌아… 붕…'),
+      Beat(11, FrogId.scarf, '바람은 못 이겨.'),
     ],
   ),
 ];

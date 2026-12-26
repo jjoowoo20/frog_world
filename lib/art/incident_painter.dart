@@ -106,6 +106,40 @@ class _Stage {
         _bootOwner();
       case IncidentId.wish:
         _wish();
+      case IncidentId.hammockFull:
+        if (_in(2.4, 4.4)) {
+          final o = at(FrogId.yawn);
+          prop('bigmouth', bigMouth).draw(c, o.dx - 4, o.dy - 13);
+        }
+        if (_in(8.6, 13)) {
+          for (var i = 0; i < 2; i++) {
+            final k = (s * .4 + i / 2) % 1;
+            Sprite.art('tinyz', const ['wwww', '..w.', '.w..', 'wwww'],
+                const {'w': 0x5E6FB0}).draw(
+                c, _head(FrogId.yawn).dx + 13 + k * 7,
+                _head(FrogId.yawn).dy - 6 - k * 16);
+          }
+        }
+      case IncidentId.concert:
+        _concert();
+      case IncidentId.slideStuck:
+        if (_in(5, 12)) {
+          final o = at(FrogId.chubby);
+          for (final (dx, p) in const [(-20, 0.0), (18, .5)]) {
+            final k = (s * .9 + p) % 1;
+            box(c, o.dx + dx, o.dy - 16 + k * 10, 1, 2, 0xD9F1F8);
+          }
+        }
+      case IncidentId.giantBug:
+        _giantBug();
+      case IncidentId.fireplace:
+        _fireplace();
+      case IncidentId.shower:
+        _shower();
+      case IncidentId.lampRival:
+        _lampRival();
+      case IncidentId.dizzy:
+        _dizzy();
     }
   }
 
@@ -347,6 +381,111 @@ class _Stage {
     ].indexed) {
       _rise('spark', spark, _head(who) + Offset(-12.0 + i * 3, -6), i * .3, 26);
       _rise('spark', spark, _head(who) + Offset(12.0 - i * 3, -4), i * .3 + .5, 26);
+    }
+  }
+
+  void _concert() {
+    final o = _head(FrogId.pond);
+    if (_in(3, 13)) {
+      _rise('note', note, o + const Offset(-20, 0), 0, 26);
+      _rise('note', note, o + const Offset(18, -2), .5, 26);
+      _rise('heart', heart, _head(FrogId.blush) + const Offset(-4, -10), .2);
+    }
+    if (_in(9.4, 13.4)) {
+      const colors = [0xE0695A, 0xF7DD85, 0x7FBF62, 0x6E9BD1, 0xF9A8C0];
+      for (var i = 0; i < 26; i++) {
+        final k = ((s - 9.4) * .5 + hash(i)) % 1;
+        box(c, o.dx - 34 + hash(i + 40) * 68 + math.sin(s * 4 + i) * 2,
+            o.dy - 34 + k * 48, i.isEven ? 2 : 1, i.isEven ? 1 : 2, colors[i % 5]);
+      }
+    }
+  }
+
+  void _giantBug() {
+    if (!_in(2.2, 12.6)) return;
+    // 렌즈에 붙은 벌레가 하늘만 하게 보인다
+    final o = at(FrogId.lotus) + const Offset(34, -58);
+    final wiggle = (s * 6).floor().isEven ? 1 : 0;
+    Sprite.of(('giantbug', wiggle), 40, 34, (d) {
+      d.blob(20, 17, 18, 15, 0x2B3560, ink);
+      for (final (x, y) in const [(7, 12), (31, 9), (28, 27), (11, 25), (20, 5)]) {
+        d.set(x, y, 0xFFF1B8);
+      }
+      d.blob(12, 13.0 - wiggle, 6, 4, 0xEFFAFF);
+      d.blob(28, 13.0 - wiggle, 6, 4, 0xEFFAFF);
+      d.blob(20, 19, 7, 6, 0x5C5870, ink);
+      d.box(16, 16, 3, 3, 0xFFFFFF);
+      d.box(22, 16, 3, 3, 0xFFFFFF);
+      d.set(17, 17, ink);
+      d.set(23, 17, ink);
+      for (final x in const [13, 26]) {
+        d.box(x, 23 + wiggle, 2, 4, ink);
+      }
+    }, ox: 20, oy: 17).draw(c, o.dx, o.dy);
+    for (var i = 0; i < 3; i++) {
+      box(c, o.dx - 14 - i * 3, o.dy + 15 + i * 4, 3 - i, 3 - i, 0xFFFFFF, .9);
+    }
+  }
+
+  void _fireplace() {
+    final to = _head(FrogId.snowman) + const Offset(0, 4);
+    final o = _throw(_head(FrogId.chubby), to, 6.2, 1.1, 24);
+    if (o != null) {
+      Sprite.of('potato', 10, 7, (d) {
+        d.blob(5, 3.5, 4, 2.4, 0xB0587A);
+        d.outline(ink);
+        d.set(4, 2, 0xE59BB8);
+      }).draw(c, o.dx - 5, o.dy - 3);
+    }
+    if (_in(7.3, 12)) {
+      _rise('heart', heart, to + const Offset(-8, -14), 0);
+      final k = (s * .9) % 1;
+      box(c, to.dx + 12, to.dy - 8 + k * 11, 1, 2, 0x7FC4E8);
+    }
+  }
+
+  void _shower() {
+    final o = at(FrogId.mud);
+    if (_in(3.4, 8)) {
+      for (var i = 0; i < 12; i++) {
+        final k = (s * 1.6 + hash(i)) % 1;
+        box(c, o.dx - 16 + i * 3, o.dy - 34 + k * 34, 1, 3,
+            i % 3 == 0 ? 0xB98F6A : 0xA9DDF0);
+      }
+    }
+    if (_in(6, 13.6)) {
+      // 무늬가 씻겨 나간 낯선 얼굴
+      c.save();
+      c.translate(o.dx - 15, o.dy - 19);
+      bodySprite(FrogId.teacup).draw(c, 0, headH);
+      headSprite(FrogId.teacup, s % 2 < 1 ? Eyes.wide : Eyes.dots).draw(c, 0, 0);
+      c.restore();
+      _rise('spark', spark, o + const Offset(-17, -14), 0);
+      _rise('spark', spark, o + const Offset(16, -10), .5);
+    }
+  }
+
+  void _lampRival() {
+    if (!_in(2.6, 12.4)) return;
+    final lamp = (s * 1.4).floor().isEven;
+    final o = lamp
+        ? at(FrogId.book) + const Offset(-18, -30)
+        : at(FrogId.firefly) + const Offset(14, -6);
+    for (final (r, a) in const [(20, .3), (12, .45)]) {
+      Sprite.of(('flash', r), 41, 41,
+              (d) => d.blob(20.5, 20.5, r + .4, r + .4, 0xFFF6B0),
+              ox: 20, oy: 20)
+          .draw(c, o.dx, o.dy, alpha: s > 10 ? a * .5 : a);
+    }
+  }
+
+  void _dizzy() {
+    final o = _head(FrogId.bee);
+    if (!_in(5, 13)) return;
+    for (var i = 0; i < 3; i++) {
+      final a = s * 4.4 + i * math.pi * 2 / 3;
+      prop('spark', spark)
+          .draw(c, o.dx - 1 + math.cos(a) * 14, o.dy - 11 + math.sin(a) * 4);
     }
   }
 }

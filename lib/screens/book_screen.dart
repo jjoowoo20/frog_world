@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 
 import '../art/frog_actor.dart';
 import '../art/scenery.dart';
+import '../game/friendship.dart';
 import '../game/frog_catalog.dart';
 import '../game/pond_controller.dart';
 import 'pixel_panel.dart';
@@ -201,7 +202,7 @@ class _BookScreenState extends State<BookScreen>
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
           child: Column(children: [
-            Text(known ? f.name : '아직 모르는 개구리',
+            Text(known ? widget.pond.nameOf(f.id) : '아직 모르는 개구리',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -240,36 +241,162 @@ class _BookScreenState extends State<BookScreen>
       constraints: const BoxConstraints(maxWidth: 520),
       shape: const PixelBorder(step: 4),
       builder: (_) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(28, 20, 28, 28),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            SizedBox(height: 220, child: _portrait(f, true)),
-            const SizedBox(height: 12),
-            Text(f.name,
-                style: const TextStyle(
-                    color: inkColor,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800)),
-            const SizedBox(height: 8),
-            Text(keepWords(f.line),
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: inkColor, fontSize: 16)),
-            const SizedBox(height: 14),
-            Text(keepWords(f.habit),
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    color: inkColor.withValues(alpha: .85),
-                    fontSize: 14.5,
-                    height: 1.5)),
-            const SizedBox(height: 18),
-            Text('${f.rarity.label}  ·  ${met.month}월 ${met.day}일에 처음 만남',
-                style: TextStyle(
-                    color: inkColor.withValues(alpha: .75), fontSize: 13)),
-          ]),
+        child: ListenableBuilder(
+          listenable: widget.pond,
+          builder: (context, _) => _detail(context, f, met),
         ),
       ),
+    ).then((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  Widget _detail(BuildContext context, FrogSpec f, DateTime met) {
+    final pond = widget.pond;
+    final hearts = pond.heartsOf(f.id);
+    Text line(String words, double size,
+            {FontWeight weight = FontWeight.w400, double alpha = 1}) =>
+        Text(keepWords(words),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+                color: inkColor.withValues(alpha: alpha),
+                fontSize: size,
+                height: 1.45,
+                fontWeight: weight));
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(28, 20, 28, 28),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        SizedBox(height: 200, child: _portrait(f, true)),
+        const SizedBox(height: 10),
+        line(pond.nameOf(f.id), 24, weight: FontWeight.w800),
+        if (pond.hasNickname(f.id)) line(f.name, 13, alpha: .78),
+        const SizedBox(height: 8),
+        Semantics(
+          label: '친한 정도 $hearts / ${heartSteps.length}',
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            for (var i = 0; i < heartSteps.length; i++)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: i < hearts ? PixelIcon.heart : PixelIcon.noHeart,
+              ),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        line(f.line, 16),
+        const SizedBox(height: 8),
+        line(f.habit, 14.5, alpha: .85),
+        const SizedBox(height: 14),
+        PixelPanel(
+          color: hearts >= secretHearts
+              ? const Color(0xFFFFE3EA)
+              : const Color(0xFFECEEE4),
+          padding: const EdgeInsets.fromLTRB(16, 11, 16, 12),
+          child: Column(children: [
+            line('속마음', 13, weight: FontWeight.w800),
+            line(
+                hearts >= secretHearts
+                    ? closeTalk[f.id]!.$2
+                    : '하트 다섯 개가 되면 들려준대요',
+                14,
+                alpha: hearts >= secretHearts ? 1 : .78),
+          ]),
+        ),
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          alignment: WrapAlignment.center,
+          children: [
+            PixelButton('날벌레 주기 (${pond.snacks})',
+                icon: PixelIcon.fly,
+                onTap: pond.snacks > 0 ? () => pond.feed(f.id) : null),
+            if (hearts >= nameHearts)
+              PixelButton(pond.hasNickname(f.id) ? '별명 바꾸기' : '별명 짓기',
+                  quiet: true, onTap: () => _rename(context, f)),
+          ],
+        ),
+        if (hearts < nameHearts) ...[
+          const SizedBox(height: 10),
+          line('하트 세 개가 되면 별명을 지어 줄 수 있어요', 12.5, alpha: .75),
+        ],
+        const SizedBox(height: 16),
+        line('${f.rarity.label}  ·  ${met.month}월 ${met.day}일에 처음 만남', 13,
+            alpha: .75),
+      ]),
     );
   }
+
+  Future<void> _rename(BuildContext context, FrogSpec f) async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => _NameDialog(
+          of: f.name,
+          now: widget.pond.hasNickname(f.id) ? widget.pond.nameOf(f.id) : ''),
+    );
+    if (name != null) widget.pond.rename(f.id, name);
+  }
+}
+
+class _NameDialog extends StatefulWidget {
+  const _NameDialog({required this.of, required this.now});
+
+  final String of, now;
+
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final _text = TextEditingController(text: widget.now);
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Dialog(
+        backgroundColor: paperColor,
+        shape: const PixelBorder(step: 4),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 340),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(keepWords('${widget.of}의 별명'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      color: inkColor,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800)),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _text,
+                autofocus: true,
+                maxLength: PondController.maxNameLength,
+                textAlign: TextAlign.center,
+                cursorColor: inkColor,
+                style: const TextStyle(color: inkColor, fontSize: 18),
+                decoration: const InputDecoration(
+                  hintText: '비우면 원래 이름',
+                  focusedBorder: UnderlineInputBorder(
+                      borderSide: BorderSide(color: inkColor, width: 2)),
+                ),
+                onSubmitted: (v) => Navigator.pop(context, v),
+              ),
+              const SizedBox(height: 12),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                PixelButton('취소',
+                    quiet: true, onTap: () => Navigator.pop(context)),
+                const SizedBox(width: 10),
+                PixelButton('정하기',
+                    onTap: () => Navigator.pop(context, _text.text)),
+              ]),
+            ]),
+          ),
+        ),
+      );
 }
 
 class _Portrait extends CustomPainter {

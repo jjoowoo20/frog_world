@@ -73,6 +73,27 @@ def crickets(seconds=8):
     return out
 
 
+def rain(seconds=6):
+    """빗소리. 끝과 처음을 겹쳐 섞어 이음매를 없앤다."""
+    rnd = random.Random(9)
+    n, fade = RATE * seconds, RATE // 2
+    raw, low, high = [], 0.0, 0.0
+    for _ in range(n + fade):
+        white = rnd.uniform(-1, 1)
+        low += .32 * (white - low)
+        high += .04 * (low - high)
+        raw.append(low - high)
+    for _ in range(seconds * 26):
+        at, f = rnd.randrange(n), rnd.uniform(900, 2600)
+        for i in range(260):
+            raw[at + i] += .35 * math.sin(2 * math.pi * f * i / RATE) * (1 - i / 260) ** 3
+    for i in range(fade):
+        k = i / fade
+        raw[i] = raw[i] * math.sqrt(k) + raw[n + i] * math.sqrt(1 - k)
+    return raw[:n]
+
+
+save('rain', rain(), .2)
 save('croak_high', croak(620), .5)
 save('croak_mid', croak(410), .55)
 save('croak_low', croak(235), .62)

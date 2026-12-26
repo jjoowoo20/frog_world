@@ -7,12 +7,16 @@ import '../art/palette.dart';
 import '../art/pond_painter.dart';
 import '../art/scene.dart';
 import '../art/scenery.dart';
+import '../game/decor.dart';
+import '../game/friendship.dart';
 import '../game/frog_catalog.dart';
 import '../game/incidents.dart';
 import '../game/pond_controller.dart';
 import '../game/settings.dart';
 import '../game/sound.dart';
+import '../game/weather.dart';
 import 'book_screen.dart';
+import 'decor_sheet.dart';
 import 'pixel_panel.dart';
 import 'settings_sheet.dart';
 import 'zone_tabs.dart';
@@ -24,11 +28,15 @@ class PondScreen extends StatefulWidget {
       required this.settings,
       this.sound = const PondSound(),
       this.fixedHour,
+      this.weather,
       this.hurry = 1});
 
   final PondController pond;
   final Settings settings;
   final PondSound sound;
+
+  /// 개발용: 날씨를 고정한다.
+  final Weather? weather;
 
   /// 개발용: 사건이 몇 배 자주 벌어지는지.
   final double hurry;
@@ -80,10 +88,17 @@ class _PondScreenState extends State<PondScreen>
   double _incidentAt = 0;
   int _beat = 0;
 
-  /// 방금 목격담에 적힌 사건과, 도감에서 아직 안 본 목격담이 있는지.
-  Incident? _tale;
-  double _taleAt = -1e9;
-  bool _freshTale = false;
+  /// 위쪽에 잠깐 뜨는 알림.
+  String? _toast;
+  double _toastUntil = 0;
+
+  /// 아직 안 본 목격담과 새 소품이 있는지.
+  bool _freshTale = false, _freshDecor = false;
+
+  late double _nextFly = _after(20, 40);
+
+  /// 말풍선에 날벌레 주기 버튼을 함께 띄울지.
+  bool _offering = false;
   String _words = '';
   final Map<FrogId, int> _said = {};
   double _hushAt = -1e9;
@@ -114,7 +129,9 @@ class _PondScreenState extends State<PondScreen>
     pond.tick();
     if (state == AppLifecycleState.resumed) return;
     pond.save();
-    widget.sound.crickets(false);
+    widget.sound
+      ..crickets(false)
+      ..rain(false);
   }
 
   /// 지금부터 [from]~[to]초 사이의 어느 때.
@@ -122,7 +139,10 @@ class _PondScreenState extends State<PondScreen>
       _moment.t +
       math.max(2, (from + _luck.nextDouble() * (to - from)) / widget.hurry);
 
-  void _say(FrogId id, String words, [double seconds = 2.4]) {
+  void _say(FrogId id, String words,
+      {double seconds = 2.4, bool offer = false}) {
+    _offering = offer && pond.snacks > 0;
+    if (_offering) seconds += 4;
     _moment.tappedAt[id] = _moment.t;
     widget.sound.croak(id);
     if (words.isEmpty) return;
@@ -131,6 +151,128 @@ class _PondScreenState extends State<PondScreen>
       _words = words;
       _hushAt = _moment.t + seconds;
     });
+  }
+
+  void _tell(String words, [double seconds = 5]) => setState(() {
+        _toast = words;
+        _toastUntil = _moment.t + seconds;
+      });
+
+  void _feed(FrogId id) {
+    final grew = pond.feed(id);
+    final hearts = pond.heartsOf(id);
+    _moment
+      ..fed = (id, _moment.t, grew)
+      ..tappedAt[id] = _moment.t;
+    widget.sound.croak(id);
+    setState(() {
+      _offering = pond.snacks > 0;
+      _words = grew && hearts == secretHearts
+          ? '속마음을 들려줄게. 도감에 적어 뒀어.'
+          : grew && hearts == nameHearts
+              ? '나한테 별명 지어 줄래? 도감에서!'
+              : grew
+                  ? '우리 좀 친해진 것 같아.'
+                  : '냠. 고마워!';
+      _hushAt = _moment.t + (_offering ? 6.4 : 2.4);
+    });
+    if (grew) widget.sound.chime();
+  }
+
+  /// 이따금 날벌레가 화면을 가로지른다.
+  void _runFly(double t) {
+    final born = _moment.flyBorn;
+    if (born != null) {
+      if (t - born > PondMoment.flyTime) {
+        _moment.flyBorn = null;
+        _nextFly = _after(45, 90);
+      }
+      return;
+    }
+    if (t < _nextFly || _moment.ghost != null) return;
+    if (pond.snacks >= PondController.maxSnacks) {
+      _nextFly = _after(60, 90);
+      return;
+    }
+    _moment
+      ..flyBorn = t
+      ..flySeed = _luck.nextInt(1000);
+    final never = pond.snacks == 0 && FrogId.values.every((f) => pond.fedTo(f) == 0);
+    if (never) _tell('날벌레다! 눌러서 잡아 보세요', 8);
+  }
+
+  bool _catchFly(Offset cell) {
+    final at = _moment.flyAt(_scene);
+    if (at == null || (at - cell).distance > 14) return false;
+    final first = pond.snacks == 0;
+    pond.catchSnack();
+    widget.sound.plop();
+    _moment
+      ..caught = (at, _moment.t)
+      ..flyBorn = null;
+    _nextFly = _after(45, 90);
+    _tell(first
+        ? '날벌레 1마리! 개구리를 눌러서 줘 보세요'
+        : '날벌레 ${pond.snacks}마리');
+    return true;
+  }
+
+  // ── 소품 놓기 ──
+
+  Future<void> _openDecor() async {
+    setState(() {
+      _card = null;
+      _speaker = null;
+      _freshDecor = false;
+    });
+    final id = await showDecorBox(context, pond);
+    if (id == null || !mounted) return;
+    final old = _scene.decor[id];
+    // 옮길 때는 있던 자리에서, 새로 놓을 때는 보고 있는 연못의 빈자리에서.
+    if (old != null) _goTo((old.dx / _scene.w).floor());
+    final at = old ??
+        _scene.freeSpotOn(_page, moving: id) ??
+        Offset((_page + .5) * _scene.w, _scene.h * .66);
+    if (_moment.incident != null) _dropIncident();
+    setState(() => _moment.ghost =
+        (id: id, at: at, ok: _scene.canPlace(at, moving: id)));
+  }
+
+  void _moveGhost(Offset to) {
+    final g = _moment.ghost;
+    if (g == null) return;
+    final left = _page * _scene.w;
+    final at = Offset(
+        to.dx.clamp(left + 10.0, left + _scene.w - 10.0).roundToDouble(),
+        to.dy.clamp(_scene.shore + 10.0, _scene.h - 10.0).roundToDouble());
+    setState(() => _moment.ghost =
+        (id: g.id, at: at, ok: _scene.canPlace(at, moving: g.id)));
+  }
+
+  /// 끄는 동안의 정확한 위치. 화면에는 칸에 맞춰 보인다.
+  Offset _held = Offset.zero;
+
+  void _dragGhost(Offset by) => _moveGhost(_held += by);
+
+  void _turnWithGhost(int page) {
+    _goTo(page);
+    if (_moment.ghost case final g?) {
+      _moveGhost(Offset(g.at.dx % _scene.w + _page * _scene.w, g.at.dy));
+    }
+  }
+
+  void _settleGhost({required bool keep}) {
+    final g = _moment.ghost;
+    if (g == null) return;
+    setState(() => _moment.ghost = null);
+    if (!keep) return;
+    pond.place(g.id, _scene.toSpot(g.at));
+    widget.sound.plop();
+    _moment.ripples.add((g.at, _moment.t));
+    final d = decorOf(g.id);
+    if (pond.hasMet(d.regular)) {
+      _say(d.regular, '여기 내 자리 할래!');
+    }
   }
 
   /// 보고 있는 연못에서 사건이 벌어지게 하고, 진행하고, 끝낸다.
@@ -170,11 +312,17 @@ class _PondScreenState extends State<PondScreen>
     _dropIncident();
     if (pond.witness(i.id)) {
       widget.sound.chime();
-      setState(() {
-        _tale = i;
-        _taleAt = t;
-        _freshTale = true;
-      });
+      final gift = [
+        for (final d in decorCatalog)
+          if (d.tales == pond.witnessed) d.name,
+      ];
+      _freshTale = true;
+      if (gift.isNotEmpty) _freshDecor = true;
+      _tell(
+          gift.isEmpty
+              ? '목격담에 적었어요: ${i.title}'
+              : '목격담에 적었어요: ${i.title} · 새 소품 ${gift.first}!',
+          6);
     }
   }
 
@@ -191,7 +339,10 @@ class _PondScreenState extends State<PondScreen>
       ..guest = pond.someoneWaiting ? pond.next!.id : null
       ..approach = pond.approach
       ..remaining = pond.remaining;
-    if (_bakedFor != null) _moment.openPages = _pages;
+    if (_bakedFor != null) {
+      _moment.openPages = _pages;
+      _scene.furnish(pond.decor, pond.hasMet);
+    }
     if (mounted) setState(() {});
   }
 
@@ -219,7 +370,7 @@ class _PondScreenState extends State<PondScreen>
     if (_locked != null && t - _lockedAt > 2.6) {
       setState(() => _locked = null);
     }
-    if (_tale != null && t - _taleAt > 5) setState(() => _tale = null);
+    if (_toast != null && t > _toastUntil) setState(() => _toast = null);
     if (_speaker != null && t > _hushAt) {
       setState(() => _speaker = null);
     }
@@ -233,9 +384,21 @@ class _PondScreenState extends State<PondScreen>
       setState(() => _zone = _scene.pages[middle].zone);
     }
     _runIncident(t,
-        still: !sliding && _splashed && _card == null && _opened == null);
+        still: !sliding &&
+            _splashed &&
+            _card == null &&
+            _opened == null &&
+            _moment.ghost == null);
+    _runFly(t);
     if (_lastTime.floor() != t.floor()) {
-      widget.sound.crickets(_backdrop!.palette.night > .5);
+      _moment.weather = widget.weather ??
+          (widget.fixedHour != null
+              ? Weather.clear
+              : weatherAt(DateTime.now()));
+      widget.sound
+        ..crickets(_backdrop!.palette.night > .5 &&
+            _moment.weather == Weather.clear)
+        ..rain(_moment.weather == Weather.rain);
     }
     _lastTime = t;
     // 날아오거나 연못을 미는 동안만 매끄럽게.
@@ -302,7 +465,8 @@ class _PondScreenState extends State<PondScreen>
     final key = (size, ratio, _paletteStep());
     if (key == _bakedFor) return;
     _bakedFor = key;
-    _scene = Scene(size, ratio);
+    _scene = Scene(size, ratio)..furnish(pond.decor, pond.hasMet);
+    _moment.ghost = null;
     // 자리가 바뀌었으니 벌어지던 사건은 접는다.
     if (_moment.incident != null) _dropIncident();
     // 처음 켜면 가장 최근에 온 개구리 앞에서 시작한다.
@@ -326,6 +490,7 @@ class _PondScreenState extends State<PondScreen>
       _enterOpened();
       return;
     }
+    if (_catchFly(_scene.toCell(d.localPosition))) return;
     final at =
         _scene.toCell(d.localPosition) + Offset(_moment.camera, 0);
     final page = (at.dx / _scene.w).floor().clamp(0, _pages - 1);
@@ -341,10 +506,10 @@ class _PondScreenState extends State<PondScreen>
       if (id == _moment.arriving && !_splashed) continue;
       final off = at - _placeOf(id) + const Offset(0, 11);
       if (off.dx.abs() < 18 && off.dy.abs() < 15) {
-        final talk = specOf(id).talk;
+        final talk = pond.talkOf(id);
         final n = _said[id] ?? 0;
         _said[id] = n + 1;
-        _say(id, talk[n % talk.length]);
+        _say(id, talk[n % talk.length], offer: _moment.incident == null);
         return;
       }
     }
@@ -431,6 +596,50 @@ class _PondScreenState extends State<PondScreen>
               ),
             ),
           ),
+          if (_moment.ghost != null) ...[
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (d) => _moveGhost(_scene.toCell(d.localPosition) +
+                    Offset(_moment.camera, 0)),
+                onPanUpdate: (d) =>
+                    _dragGhost(d.delta / _scene.cell),
+                onPanStart: (_) => _held = _moment.ghost!.at,
+              ),
+            ),
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 16 + pad.bottom,
+              child: Center(
+                child: PixelPanel(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text(
+                        keepWords(_moment.ghost!.ok
+                            ? '끌어서 자리를 정해 주세요'
+                            : '여기는 비좁아요. 조금 옮겨 볼까요?'),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                            color: inkColor,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 10),
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      PixelButton('그만두기',
+                          quiet: true,
+                          onTap: () => _settleGhost(keep: false)),
+                      const SizedBox(width: 10),
+                      PixelButton('여기 놓기',
+                          onTap: _moment.ghost!.ok
+                              ? () => _settleGhost(keep: true)
+                              : null),
+                    ]),
+                  ]),
+                ),
+              ),
+            ),
+          ],
           if (_speaker != null) _bubble(_speaker!),
           // 화면 낭독기로도 손님을 맞이할 수 있게.
           if (_moment.guest != null)
@@ -452,18 +661,22 @@ class _PondScreenState extends State<PondScreen>
             Positioned(
               left: pad.left,
               top: size.height * .6,
-              child: _TurnButton(back: true, onTap: () => _goTo(_page - 1)),
+              child: _TurnButton(
+                  back: true, onTap: () => _turnWithGhost(_page - 1)),
             ),
           if (_page < _pages - 1)
             Positioned(
               right: pad.right,
               top: size.height * .6,
-              child: _TurnButton(back: false, onTap: () => _goTo(_page + 1)),
+              child: _TurnButton(
+                  back: false, onTap: () => _turnWithGhost(_page + 1)),
             ),
           Positioned(
             left: 14 + pad.left,
             bottom: 14 + pad.bottom,
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
+            child: _moment.ghost != null
+                ? const SizedBox()
+                : Row(mainAxisSize: MainAxisSize.min, children: [
               PixelPanel(
                 onTap: _openBook,
                 padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
@@ -478,13 +691,26 @@ class _PondScreenState extends State<PondScreen>
                   if (_freshTale) const FreshDot(),
                 ]),
               ),
-              const SizedBox(width: 7),
+              const SizedBox(width: 6),
+              Semantics(
+                button: true,
+                label: '연못 꾸미기',
+                child: PixelPanel(
+                  onTap: _openDecor,
+                  padding: const EdgeInsets.fromLTRB(11, 14, 11, 14),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    PixelIcon.lantern,
+                    if (_freshDecor) const FreshDot(label: '새 소품'),
+                  ]),
+                ),
+              ),
+              const SizedBox(width: 6),
               Semantics(
                 button: true,
                 label: '설정',
                 child: PixelPanel(
                   onTap: () => showSettings(context, widget.settings),
-                  padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
+                  padding: const EdgeInsets.fromLTRB(11, 14, 11, 14),
                   child: PixelIcon.gear,
                 ),
               ),
@@ -502,12 +728,11 @@ class _PondScreenState extends State<PondScreen>
                     isOpen: pond.isOpen,
                     onSelect: _pickZone,
                   ),
-                  if (_locked == null && _tale != null)
+                  if (_locked == null && _toast != null)
                     PixelPanel(
-                      onTap: _openBook,
                       padding: const EdgeInsets.symmetric(
                           horizontal: 14, vertical: 9),
-                      child: Text(keepWords('목격담에 적었어요: ${_tale!.title}'),
+                      child: Text(keepWords(_toast!),
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                               color: inkColor,
@@ -568,19 +793,26 @@ class _PondScreenState extends State<PondScreen>
       left: (at.dx - width / 2).clamp(6.0, math.max(6.0, screen - width - 6)),
       bottom: _scene.h * _scene.cell - at.dy,
       width: width,
-      child: IgnorePointer(
-        child: Center(
-          child: PixelPanel(
-            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
-            child: Text(keepWords(_words),
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                    color: inkColor,
-                    fontSize: 14.5,
-                    height: 1.3,
-                    fontWeight: FontWeight.w700)),
+      child: Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          IgnorePointer(
+            child: PixelPanel(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+              child: Text(keepWords(_words),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      color: inkColor,
+                      fontSize: 14.5,
+                      height: 1.3,
+                      fontWeight: FontWeight.w700)),
+            ),
           ),
-        ),
+          if (_offering && pond.snacks > 0) ...[
+            const SizedBox(height: 4),
+            PixelButton('주기 ${pond.snacks}',
+                icon: PixelIcon.fly, onTap: () => _feed(id)),
+          ],
+        ]),
       ),
     );
   }

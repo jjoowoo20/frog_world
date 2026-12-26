@@ -13,6 +13,9 @@ class PondSound {
 
   /// 밤 풀벌레를 켜고 끈다. 같은 값으로 여러 번 불러도 된다.
   void crickets(bool on) {}
+
+  /// 빗소리.
+  void rain(bool on) {}
 }
 
 class SpeakerSound extends PondSound {
@@ -28,9 +31,9 @@ class SpeakerSound extends PondSound {
 
   final bool Function() _enabled;
   final _voices = List.generate(4, (_) => AudioPlayer());
-  final _night = AudioPlayer();
+  final _night = AudioPlayer(), _shower = AudioPlayer();
   int _next = 0;
-  bool _singing = false;
+  final _looping = <String>{};
 
   static const _high = {
     FrogId.kid, FrogId.tree, FrogId.blush, FrogId.drop, FrogId.lotus,
@@ -67,20 +70,26 @@ class SpeakerSound extends PondSound {
   void chime() => _play('chime');
 
   @override
-  void crickets(bool on) {
+  void crickets(bool on) => _loop('crickets', _night, on);
+
+  @override
+  void rain(bool on) => _loop('rain', _shower, on);
+
+  void _loop(String name, AudioPlayer player, bool on) {
     final want = on && _enabled();
-    if (want == _singing) return;
-    _singing = want;
+    if (want == _looping.contains(name)) return;
     if (!want) {
-      _night.stop().catchError(_shrug);
+      _looping.remove(name);
+      player.stop().catchError(_shrug);
       return;
     }
-    _night
+    _looping.add(name);
+    player
         .setReleaseMode(ReleaseMode.loop)
-        .then((_) => _night.play(AssetSource('sounds/crickets.wav')))
+        .then((_) => player.play(AssetSource('sounds/$name.wav')))
         .catchError((Object e) {
       // 브라우저는 첫 터치 전에 소리를 막는다. 다음에 다시 켠다.
-      _singing = false;
+      _looping.remove(name);
       _shrug(e);
     });
   }

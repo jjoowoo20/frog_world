@@ -7,11 +7,12 @@ import 'game/pond_controller.dart';
 import 'game/prefs_store.dart';
 import 'game/settings.dart';
 import 'game/sound.dart';
+import 'game/weather.dart';
 import 'screens/pond_screen.dart';
 
 /// 개발용 스위치. 예: flutter run --dart-define=SPEED=60 --dart-define=HOUR=21
 /// DEV=true로 만든 웹 빌드에서는 주소 뒤에 ?speed=60&hour=21 로도 바꿀 수 있다.
-/// ?event=40 을 붙이면 사건이 40배 자주 벌어진다.
+/// ?event=40 을 붙이면 사건이 40배 자주, ?weather=rain 은 비, snow 는 눈.
 const _dev = bool.fromEnvironment('DEV');
 const _speed = String.fromEnvironment('SPEED');
 const _hour = String.fromEnvironment('HOUR');
@@ -38,6 +39,7 @@ Future<void> main() async {
       settings: settings,
       sound: SpeakerSound(() => settings.sound),
       hurry: hurry,
+      weather: Weather.values.asNameMap()[query['weather']],
       fixedHour: double.tryParse(query['hour'] ?? _hour),
     ),
   );
@@ -50,6 +52,7 @@ class FrogWorldApp extends StatelessWidget {
     Settings? settings,
     this.sound = const PondSound(),
     this.fixedHour,
+    this.weather,
     this.hurry = 1,
   }) : settings = settings ?? Settings();
 
@@ -57,6 +60,7 @@ class FrogWorldApp extends StatelessWidget {
   final Settings settings;
   final PondSound sound;
   final double hurry;
+  final Weather? weather;
   final double? fixedHour;
 
   @override
@@ -76,6 +80,7 @@ class FrogWorldApp extends StatelessWidget {
         sound: sound,
         fixedHour: fixedHour,
         hurry: hurry,
+        weather: weather,
       ),
     );
   }

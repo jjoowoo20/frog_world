@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import 'decor.dart';
+import 'friendship.dart';
 import 'frog_catalog.dart';
 import 'incidents.dart';
 
@@ -35,6 +37,15 @@ class PondController extends ChangeNotifier {
 
   /// 처음 목격한 때.
   final Map<IncidentId, DateTime> _tales = {};
+
+  final Map<DecorId, DecorSpot> _decor = {};
+  final Map<FrogId, int> _fed = {};
+  final Map<FrogId, String> _names = {};
+  int _snacks = 0;
+
+  /// 새 목격담을 적으면 소문이 나서 다음 손님이 이만큼 일찍 온다.
+  static const rumor = Duration(minutes: 5);
+  static const maxSnacks = 30, maxNameLength = 8;
   Duration _waited = Duration.zero;
   late DateTime _lastSeen = _clock();
   late DateTime _lastSaved = _lastSeen;
@@ -51,14 +62,82 @@ class PondController extends ChangeNotifier {
   int get witnessed => _tales.length;
 
   /// 등장하는 개구리를 모두 만난 사건만 벌어진다.
-  bool canHappen(Incident i) => i.cast.every(hasMet);
+  bool canHappen(Incident i) =>
+      i.cast.every(hasMet) && (i.decor == null || _decor.containsKey(i.decor));
+
+  // ── 소품 ──
+
+  Map<DecorId, DecorSpot> get decor => Map.unmodifiable(_decor);
+  bool owns(DecorId id) => witnessed >= decorOf(id).tales;
+
+  void place(DecorId id, DecorSpot spot) {
+    if (!owns(id)) return;
+    _decor[id] = spot;
+    _changed();
+  }
+
+  void putAway(DecorId id) {
+    _decor.remove(id);
+    _changed();
+  }
+
+  // ── 날벌레와 친해지기 ──
+
+  int get snacks => _snacks;
+  int fedTo(FrogId id) => _fed[id] ?? 0;
+  int heartsOf(FrogId id) => heartsFor(fedTo(id));
+
+  void catchSnack() {
+    if (_snacks >= maxSnacks) return;
+    _snacks++;
+    _changed();
+  }
+
+  /// 날벌레 한 마리를 준다. 하트가 새로 찼으면 참.
+  bool feed(FrogId id) {
+    if (_snacks == 0 || !hasMet(id)) return false;
+    final before = heartsOf(id);
+    _snacks--;
+    _fed[id] = fedTo(id) + 1;
+    _changed();
+    return heartsOf(id) > before;
+  }
+
+  String nameOf(FrogId id) => _names[id] ?? specOf(id).name;
+  bool hasNickname(FrogId id) => _names.containsKey(id);
+
+  /// 별명을 짓는다. 비우면 원래 이름으로 돌아간다.
+  void rename(FrogId id, String name) {
+    if (heartsOf(id) < nameHearts) return;
+    final clean = name.trim();
+    if (clean.isEmpty) {
+      _names.remove(id);
+    } else {
+      _names[id] = String.fromCharCodes(clean.runes.take(maxNameLength));
+    }
+    _changed();
+  }
+
+  List<String> talkOf(FrogId id) => [
+        ...specOf(id).talk,
+        if (heartsOf(id) >= talkHearts) closeTalk[id]!.$1,
+      ];
+
+  void _changed() {
+    save();
+    notifyListeners();
+  }
 
   /// 사건을 끝까지 지켜봤다. 처음 본 것이면 참.
   bool witness(IncidentId id) {
     if (_tales.containsKey(id)) return false;
     _tales[id] = _clock();
-    save();
-    notifyListeners();
+    if (next case final n?) {
+      final wait = waitFor(n.id);
+      final sooner = _waited + rumor;
+      _waited = sooner > wait ? wait : sooner;
+    }
+    _changed();
     return true;
   }
 
@@ -102,6 +181,10 @@ class PondController extends ChangeNotifier {
       debugPrint('저장을 읽지 못해 새 연못으로 시작합니다: $e');
       _met.clear();
       _tales.clear();
+      _decor.clear();
+      _fed.clear();
+      _names.clear();
+      _snacks = 0;
       _waited = Duration.zero;
       _lastSeen = _clock();
     }
@@ -126,6 +209,23 @@ class PondController extends ChangeNotifier {
         _tales[i] = DateTime.fromMillisecondsSinceEpoch(at as int);
       }
     }
+    final decor = data['decor'] as Map<String, dynamic>? ?? const {};
+    for (final d in DecorId.values) {
+      if (decor[d.name] case [final int zone, final num x, final num y]) {
+        _decor[d] = (
+          zone: Rarity.values[zone],
+          x: x.toDouble(),
+          y: y.toDouble(),
+        );
+      }
+    }
+    final fed = data['fed'] as Map<String, dynamic>? ?? const {};
+    final names = data['names'] as Map<String, dynamic>? ?? const {};
+    for (final f in FrogId.values) {
+      if (fed[f.name] case final int n) _fed[f] = n;
+      if (names[f.name] case final String n) _names[f] = n;
+    }
+    _snacks = data['snacks'] as int? ?? 0;
     _waited = Duration(milliseconds: data['waited'] as int);
     _lastSeen = DateTime.fromMillisecondsSinceEpoch(data['seen'] as int);
   }
@@ -171,6 +271,13 @@ class PondController extends ChangeNotifier {
           for (final e in _tales.entries)
             e.key.name: e.value.millisecondsSinceEpoch,
         },
+        'decor': {
+          for (final e in _decor.entries)
+            e.key.name: [e.value.zone.index, e.value.x, e.value.y],
+        },
+        'fed': {for (final e in _fed.entries) e.key.name: e.value},
+        'names': {for (final e in _names.entries) e.key.name: e.value},
+        'snacks': _snacks,
         'waited': _waited.inMilliseconds,
           'seen': _lastSeen.millisecondsSinceEpoch,
         }),

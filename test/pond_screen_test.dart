@@ -3,6 +3,8 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frog_world/art/scene.dart';
+import 'package:frog_world/game/decor.dart';
+import 'package:frog_world/game/friendship.dart';
 import 'package:frog_world/game/frog_catalog.dart';
 import 'package:frog_world/game/incidents.dart';
 import 'package:frog_world/game/pond_controller.dart';
@@ -58,7 +60,7 @@ void main() {
       expect(find.text('아직 모르는 개구리'), findsWidgets);
       await tester.tap(find.text('졸린 개구리'));
       await run(.6);
-      expect(find.textContaining('처음 만남'), findsOneWidget);
+      expect(find.textContaining(keepWords('처음 만남')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     });
@@ -241,7 +243,7 @@ void main() {
     await run(1);
     await tester.tap(find.text('목격담'));
     await run(1);
-    expect(find.text('목격담  1 / 16'), findsOneWidget);
+    expect(find.text('목격담  1 / 24'), findsOneWidget);
     expect(find.text(only.title), findsOneWidget);
     expect(find.text('벌레 쟁탈전'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -267,6 +269,108 @@ void main() {
     expect((app.settings.sound, app.settings.awake), (false, false));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  group('꾸미기와 친해지기', () {
+    late DateTime now;
+    late PondController pond;
+    Future<void> open(WidgetTester tester, {int frogs = 5, int tales = 1}) async {
+      tester.view
+        ..physicalSize = const Size(390, 844)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      now = DateTime(2026, 1, 1, 12);
+      pond = PondController(store: _Memory(), clock: () => now);
+      await pond.load();
+      while (pond.residents.length < frogs) {
+        now = now.add(const Duration(hours: 3));
+        pond.tick();
+        pond.welcome();
+      }
+      for (var i = 0; i < tales; i++) {
+        pond.witness(IncidentId.values[i]);
+      }
+      await tester.pumpWidget(FrogWorldApp(pond: pond, fixedHour: 12));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    Future<void> run(WidgetTester tester, double seconds) async {
+      for (var i = 0; i < seconds * 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    testWidgets('해먹을 끌어다 놓으면 졸린 개구리가 이사 온다', (tester) async {
+      await open(tester);
+      await tester.tap(find.bySemanticsLabel('연못 꾸미기'));
+      await run(tester, .6);
+      expect(find.text('해먹'), findsOneWidget);
+      expect(find.text('미끄럼틀'), findsNothing);
+      await tester.tap(find.text('놓기'));
+      await run(tester, 3);
+      // 마지막에 온 꼬마의 연못(둘째 쪽)을 보고 있었다.
+      final scene = Scene(const Size(390, 844), 1);
+      // 남의 자리 위로 끌면 놓을 수 없다.
+      final kid = scene.seatOf(FrogId.kid) - Offset(scene.w + 0.0, 0);
+      await tester.tapAt(scene.toScreen(kid));
+      await tester.pump();
+      expect(find.textContaining(keepWords('비좁아요')), findsOneWidget);
+      final free = scene.freeSpotOn(1)! - Offset(scene.w + 0.0, 0);
+      await tester.tapAt(scene.toScreen(free));
+      await tester.pump();
+      await tester.tap(find.text('여기 놓기'));
+      await run(tester, .3);
+      expect(pond.decor.keys, [DecorId.hammock]);
+      expect(find.text(keepWords('여기 내 자리 할래!')), findsOneWidget);
+
+      // 치우면 돌아간다.
+      await tester.tap(find.bySemanticsLabel('연못 꾸미기'));
+      await run(tester, .6);
+      await tester.tap(find.text('치우기'));
+      await run(tester, .3);
+      expect(pond.decor, isEmpty);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('날벌레를 주고, 하트 세 개면 별명을 짓는다', (tester) async {
+      await open(tester, frogs: 1, tales: 0);
+      final scene = Scene(const Size(390, 844), 1);
+      final tree =
+          scene.toScreen(scene.spotOf(FrogId.tree) - const Offset(0, 6));
+      await tester.tapAt(tree);
+      await tester.pump();
+      expect(find.textContaining('주기'), findsNothing);
+      for (var i = 0; i < 7; i++) {
+        pond.catchSnack();
+      }
+      await run(tester, 3);
+      await tester.tapAt(tree);
+      await tester.pump();
+      await tester.tap(find.text('주기 7'));
+      await run(tester, .3);
+      expect((pond.snacks, pond.heartsOf(FrogId.tree)), (6, 1));
+      for (var i = 0; i < 5; i++) {
+        pond.feed(FrogId.tree);
+      }
+      expect(pond.heartsOf(FrogId.tree), nameHearts);
+
+      await tester.tap(find.text('도감'));
+      await run(tester, .6);
+      await tester.tap(find.text('청개구리'));
+      await run(tester, .6);
+      await tester.ensureVisible(find.text('별명 짓기'));
+      await run(tester, .3);
+      await tester.tap(find.text('별명 짓기'));
+      await run(tester, .5);
+      await tester.enterText(find.byType(TextField), '초록이');
+      await tester.tap(find.text('정하기'));
+      await run(tester, .6);
+      expect(pond.nameOf(FrogId.tree), '초록이');
+      expect(find.text(keepWords('초록이')), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 
   testWidgets('화면 크기가 늦게 정해져도 시간이 멈추지 않는다', (tester) async {

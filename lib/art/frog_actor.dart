@@ -15,10 +15,13 @@ bool isSoaking(FrogId id) =>
 /// [t]는 흐르는 시간(초), [tapped]는 마지막으로 눌린 뒤 지난 시간,
 /// [night]는 0 낮, 1 밤.
 void paintFrog(Canvas c, FrogId id, double t,
-    {double tapped = 1e9, double night = 0, bool playingStone = false}) {
+    {double tapped = 1e9, double night = 0, bool playingStone = false,
+    bool still = false}) {
   c.save();
   c.translate(-widthOf(id) / 2, -frogH.toDouble());
-  final a = _Act(c, id, t, tapped, night)..playingStone = playingStone;
+  final a = _Act(c, id, t, tapped, night)
+    ..playingStone = playingStone
+    ..still = still;
   switch (id) {
     case FrogId.tree:
       a.tree();
@@ -166,6 +169,9 @@ class _Act {
 
   /// 사건 때문에 끝까지 돌인 척해야 하는 중.
   bool playingStone = false;
+
+  /// 소품이 대신 움직여 주니 제자리에 있는 중.
+  bool still = false;
 
   /// 몸 가운데 칸.
   final int mid;
@@ -449,8 +455,8 @@ class _Act {
   void kid() {
     final side = (t * .55).floor() % 4;
     final k = (t * 2.2) % 1;
-    final up = (math.sin(k * math.pi) * 6).round() + hop;
-    final x = 7 + const [-6, 0, 6, 0][side];
+    final up = (still ? 0 : (math.sin(k * math.pi) * 6).round()) + hop;
+    final x = 7 + (still ? 0 : const [-6, 0, 6, 0][side]);
     kidSprite(blink: during(2.3, .15), jumping: up > 2).draw(c, x, 9 - up);
     if (croaking) box(c, x + 7, 14 - up, 2, 2, 0x8C3B49);
   }

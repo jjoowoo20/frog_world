@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../art/frog_actor.dart';
+import '../game/decor.dart';
 import '../game/frog_catalog.dart';
 import '../game/incidents.dart';
 import '../game/pond_controller.dart';
@@ -61,11 +62,20 @@ class TalesScreen extends StatelessWidget {
   Widget _tale(BuildContext context, Incident i) {
     final at = pond.witnessedAt(i.id);
     final ready = pond.canHappen(i);
+    // 개구리는 다 있는데 소품만 없는 경우
+    final wants = !ready && i.cast.every(pond.hasMet) ? i.decor : null;
     final (title, body) = at != null
         ? (i.title, i.tale)
         : ready
             ? ('아직 못 본 사건', '단서: ${i.hint}')
-            : ('아직 일어날 수 없는 사건', '등장할 개구리를 다 만나지 못했어요');
+            : wants != null
+                ? (
+                    '소품이 필요한 사건',
+                    pond.owns(wants)
+                        ? '${decorOf(wants).name} 소품을 놓아두면 벌어질지도 몰라요'
+                        : '아직 없는 소품에서 벌어지는 일이에요'
+                  )
+                : ('아직 일어날 수 없는 사건', '등장할 개구리를 다 만나지 못했어요');
     return PixelPanel(
       color: at != null ? paperColor : const Color(0xFFC3E3E2),
       padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
