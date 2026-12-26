@@ -3,20 +3,20 @@ enum FrogId {
   tree,
   sleepy,
   lotus,
-  tangerine,
-  fishing,
   pond,
   kid,
   blush,
-  umbrella,
   moss,
   mud,
   pebble,
-  mushroom,
   yawn,
   chubby,
-  strawberry,
   drop,
+  tangerine,
+  umbrella,
+  strawberry,
+  mushroom,
+  fishing,
   scarf,
   book,
   bee,
@@ -32,10 +32,11 @@ enum FrogId {
   grandpa,
 }
 
+/// 희귀도이자 연못의 존. 이 순서대로 옆으로 이어진다.
 enum Rarity {
-  common('흔함'),
-  sometimes('가끔'),
+  common('일반'),
   rare('희귀'),
+  epic('에픽'),
   legend('전설');
 
   const Rarity(this.label);
@@ -103,26 +104,6 @@ const frogCatalog = <FrogSpec>[
     talk: ['저 지금 없어요.', '보, 보지 마세요…', '연잎이 말한 거예요.'],
   ),
   FrogSpec(
-    id: FrogId.tangerine,
-    name: '귤 얹은 개구리',
-    rarity: Rarity.sometimes,
-    seat: Seat.soak,
-    line: '연못을 온천이라고 우긴다',
-    habit: '귤이 기울면 식은땀을 흘린다. 떨어뜨린 적은 없다.',
-    hint: '새콤한 냄새가 물 위로 번진다',
-    talk: ['어우 시원하다~', '귤은 먹는 거 아니야. 얹는 거야.', '수건은 셀프예요.'],
-  ),
-  FrogSpec(
-    id: FrogId.fishing,
-    name: '낚시하는 개구리',
-    rarity: Rarity.sometimes,
-    seat: Seat.stump,
-    line: '장화 가게를 차려도 될 정도',
-    habit: '가끔 물고기를 낚는다. 대부분은 장화다.',
-    hint: '누가 자꾸 찌를 던져 놓는다',
-    talk: ['쉿. 이번엔 진짜야.', '왼쪽 장화만 네 개째…', '월척이다! …아니네.'],
-  ),
-  FrogSpec(
     id: FrogId.pond,
     name: '참개구리',
     rarity: Rarity.common,
@@ -151,16 +132,6 @@ const frogCatalog = <FrogSpec>[
     habit: '보고 있으면 점점 빨개진다.',
     hint: '누가 몰래 이쪽을 보고 있다',
     talk: ['왜, 왜 봐요…', '더워서 그래요. 진짜예요.', '방금 저 부른 거 아니죠…?'],
-  ),
-  FrogSpec(
-    id: FrogId.umbrella,
-    name: '우산 쓴 개구리',
-    rarity: Rarity.sometimes,
-    seat: Seat.stone,
-    line: '이 개구리 위에만 비가 온다',
-    habit: '맑은 날에도 혼자 비를 맞는다.',
-    hint: '한 곳에만 비가 내린다',
-    talk: ['비 오는데 우산 안 써?', '일기예보? 내가 일기예보야.', '같이 쓸래? 좁긴 해.'],
   ),
   FrogSpec(
     id: FrogId.moss,
@@ -193,16 +164,6 @@ const frogCatalog = <FrogSpec>[
     talk: ['돌입니다.', '들켰나? 안 들켰지?', '…데굴.'],
   ),
   FrogSpec(
-    id: FrogId.mushroom,
-    name: '버섯 모자 개구리',
-    rarity: Rarity.sometimes,
-    seat: Seat.stump,
-    line: '모자가 자꾸 자란다',
-    habit: '포자를 솔솔 날린다. 먹으면 안 된다.',
-    hint: '버섯 향이 솔솔 난다',
-    talk: ['이거 모자야. 아마도.', '먹지 마. 나도 안 먹어 봤어.', '작년엔 더 작았는데.'],
-  ),
-  FrogSpec(
     id: FrogId.yawn,
     name: '하품하는 개구리',
     rarity: Rarity.common,
@@ -223,16 +184,6 @@ const frogCatalog = <FrogSpec>[
     talk: ['부은 거야. 어제 물 먹고 자서.', '한입만. 진짜 한입만.', '뼈가 굵은 편이야.'],
   ),
   FrogSpec(
-    id: FrogId.strawberry,
-    name: '딸기우유 개구리',
-    rarity: Rarity.sometimes,
-    seat: Seat.pad,
-    line: '원래는 흰 개구리였다고 한다',
-    habit: '빨대로 쪽 마시고 볼이 분홍해진다.',
-    hint: '달달한 분홍 냄새가 난다',
-    talk: ['쪼오옵.', '한 입 줄까? 아니다.', '키 크려고 먹는 거야.'],
-  ),
-  FrogSpec(
     id: FrogId.drop,
     name: '물방울 개구리',
     rarity: Rarity.common,
@@ -243,9 +194,59 @@ const frogCatalog = <FrogSpec>[
     talk: ['방울아, 인사해.', '얘 떨어지면 나 울어.', '촉촉함은 타고나는 거야.'],
   ),
   FrogSpec(
+    id: FrogId.tangerine,
+    name: '귤 얹은 개구리',
+    rarity: Rarity.rare,
+    seat: Seat.soak,
+    line: '연못을 온천이라고 우긴다',
+    habit: '귤이 기울면 식은땀을 흘린다. 떨어뜨린 적은 없다.',
+    hint: '새콤한 냄새가 물 위로 번진다',
+    talk: ['어우 시원하다~', '귤은 먹는 거 아니야. 얹는 거야.', '수건은 셀프예요.'],
+  ),
+  FrogSpec(
+    id: FrogId.umbrella,
+    name: '우산 쓴 개구리',
+    rarity: Rarity.rare,
+    seat: Seat.stone,
+    line: '이 개구리 위에만 비가 온다',
+    habit: '맑은 날에도 혼자 비를 맞는다.',
+    hint: '한 곳에만 비가 내린다',
+    talk: ['비 오는데 우산 안 써?', '일기예보? 내가 일기예보야.', '같이 쓸래? 좁긴 해.'],
+  ),
+  FrogSpec(
+    id: FrogId.strawberry,
+    name: '딸기우유 개구리',
+    rarity: Rarity.rare,
+    seat: Seat.pad,
+    line: '원래는 흰 개구리였다고 한다',
+    habit: '빨대로 쪽 마시고 볼이 분홍해진다.',
+    hint: '달달한 분홍 냄새가 난다',
+    talk: ['쪼오옵.', '한 입 줄까? 아니다.', '키 크려고 먹는 거야.'],
+  ),
+  FrogSpec(
+    id: FrogId.mushroom,
+    name: '버섯 모자 개구리',
+    rarity: Rarity.rare,
+    seat: Seat.stump,
+    line: '모자가 자꾸 자란다',
+    habit: '포자를 솔솔 날린다. 먹으면 안 된다.',
+    hint: '버섯 향이 솔솔 난다',
+    talk: ['이거 모자야. 아마도.', '먹지 마. 나도 안 먹어 봤어.', '작년엔 더 작았는데.'],
+  ),
+  FrogSpec(
+    id: FrogId.fishing,
+    name: '낚시하는 개구리',
+    rarity: Rarity.rare,
+    seat: Seat.stump,
+    line: '장화 가게를 차려도 될 정도',
+    habit: '가끔 물고기를 낚는다. 대부분은 장화다.',
+    hint: '누가 자꾸 찌를 던져 놓는다',
+    talk: ['쉿. 이번엔 진짜야.', '왼쪽 장화만 네 개째…', '월척이다! …아니네.'],
+  ),
+  FrogSpec(
     id: FrogId.scarf,
     name: '목도리 두른 개구리',
-    rarity: Rarity.sometimes,
+    rarity: Rarity.rare,
     seat: Seat.stone,
     line: '여름에도 안 푼다. 자존심이다',
     habit: '바람이 없어도 목도리가 휘날린다.',
@@ -255,7 +256,7 @@ const frogCatalog = <FrogSpec>[
   FrogSpec(
     id: FrogId.book,
     name: '책 읽는 개구리',
-    rarity: Rarity.sometimes,
+    rarity: Rarity.rare,
     seat: Seat.stump,
     line: '같은 쪽을 3일째 읽는 중',
     habit: '안경을 쓰고 읽다가 혼자 웃는다.',
@@ -265,7 +266,7 @@ const frogCatalog = <FrogSpec>[
   FrogSpec(
     id: FrogId.bee,
     name: '꿀벌 개구리',
-    rarity: Rarity.sometimes,
+    rarity: Rarity.rare,
     seat: Seat.pad,
     line: '벌이라고 하면 좋아한다',
     habit: '붕붕 떠 보지만 세 뼘이 한계다.',
@@ -275,7 +276,7 @@ const frogCatalog = <FrogSpec>[
   FrogSpec(
     id: FrogId.teacup,
     name: '찻잔 속 개구리',
-    rarity: Rarity.sometimes,
+    rarity: Rarity.rare,
     seat: Seat.cup,
     line: '식기 전에는 안 나온다',
     habit: '찻잔에서 몸을 우리고 있다.',
@@ -285,7 +286,7 @@ const frogCatalog = <FrogSpec>[
   FrogSpec(
     id: FrogId.blossom,
     name: '벚꽃 개구리',
-    rarity: Rarity.rare,
+    rarity: Rarity.epic,
     seat: Seat.pad,
     line: '이 개구리 옆은 늘 4월이다',
     habit: '꽃잎이 계속 떨어진다. 치우는 건 안 한다.',
@@ -295,7 +296,7 @@ const frogCatalog = <FrogSpec>[
   FrogSpec(
     id: FrogId.snowman,
     name: '눈사람 개구리',
-    rarity: Rarity.rare,
+    rarity: Rarity.epic,
     seat: Seat.ice,
     line: '여름을 이 악물고 버티는 중',
     habit: '눈을 뿌리면서 조금씩 녹는다.',
@@ -305,7 +306,7 @@ const frogCatalog = <FrogSpec>[
   FrogSpec(
     id: FrogId.guitar,
     name: '기타 치는 개구리',
-    rarity: Rarity.rare,
+    rarity: Rarity.epic,
     seat: Seat.stump,
     line: '코드 세 개로 못 하는 게 없다',
     habit: '흥이 나면 고개를 까딱인다.',
@@ -315,7 +316,7 @@ const frogCatalog = <FrogSpec>[
   FrogSpec(
     id: FrogId.glass,
     name: '유리 개구리',
-    rarity: Rarity.rare,
+    rarity: Rarity.epic,
     seat: Seat.pad,
     line: '속이 다 보여서 거짓말을 못 한다',
     habit: '햇빛이 닿으면 반짝인다.',
@@ -325,7 +326,7 @@ const frogCatalog = <FrogSpec>[
   FrogSpec(
     id: FrogId.cloud,
     name: '구름 개구리',
-    rarity: Rarity.rare,
+    rarity: Rarity.epic,
     seat: Seat.cloud,
     line: '연못에 내려온 지 좀 됐다',
     habit: '구름을 타고 둥둥 떠 있다가 비를 찔끔 흘린다.',
@@ -335,7 +336,7 @@ const frogCatalog = <FrogSpec>[
   FrogSpec(
     id: FrogId.firefly,
     name: '반딧불 개구리',
-    rarity: Rarity.rare,
+    rarity: Rarity.epic,
     seat: Seat.pad,
     line: '전기세를 안 낸다',
     habit: '꼬리의 불을 깜빡인다. 밤에 더 밝다.',
@@ -380,3 +381,6 @@ Duration waitFor(FrogId id) => Duration(minutes: 5 * id.index);
 
 /// 이넘 순서와 도감 순서는 같다 (테스트로 지킨다).
 FrogSpec specOf(FrogId id) => frogCatalog[id.index];
+
+List<FrogSpec> frogsIn(Rarity zone) =>
+    [for (final f in frogCatalog) if (f.rarity == zone) f];

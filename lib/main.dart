@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 
 import 'game/pond_controller.dart';
@@ -38,6 +40,9 @@ class FrogWorldApp extends StatelessWidget {
     return MaterialApp(
       title: '프로그 월드',
       debugShowCheckedModeBanner: false,
+      // 손가락처럼 마우스로도 끌어서 넘길 수 있게 한다.
+      scrollBehavior: const MaterialScrollBehavior()
+          .copyWith(dragDevices: PointerDeviceKind.values.toSet()),
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF4FAE8C)),
       ),

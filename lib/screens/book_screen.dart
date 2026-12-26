@@ -8,12 +8,18 @@ import '../art/scenery.dart';
 import '../game/frog_catalog.dart';
 import '../game/pond_controller.dart';
 import 'pixel_panel.dart';
+import 'zone_tabs.dart';
 
-/// 도감. 만난 개구리는 움직이고, 아직이면 그림자와 힌트만 보인다.
+/// 도감. 옆으로 밀면 희귀도가 바뀌고, 위아래로 밀면 더 보인다.
+/// 만난 개구리는 움직이고, 아직이면 그림자와 힌트만 보인다.
 class BookScreen extends StatefulWidget {
-  const BookScreen({super.key, required this.pond});
+  const BookScreen(
+      {super.key, required this.pond, this.zone = Rarity.common});
 
   final PondController pond;
+
+  /// 처음 펼칠 희귀도.
+  final Rarity zone;
 
   @override
   State<BookScreen> createState() => _BookScreenState();
@@ -24,6 +30,8 @@ class _BookScreenState extends State<BookScreen>
   /// 도트답게 초당 12번만 바뀌는 시간.
   final _time = ValueNotifier(0.0);
   late final Ticker _ticker;
+  late final _pages = PageController(initialPage: widget.zone.index);
+  late Rarity _zone = widget.zone;
 
   @override
   void initState() {
@@ -36,6 +44,7 @@ class _BookScreenState extends State<BookScreen>
   @override
   void dispose() {
     _ticker.dispose();
+    _pages.dispose();
     _time.dispose();
     super.dispose();
   }
@@ -48,26 +57,94 @@ class _BookScreenState extends State<BookScreen>
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 860),
-            child: CustomScrollView(slivers: [
-              SliverToBoxAdapter(child: _header(context)),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                sliver: SliverGrid.builder(
-                  gridDelegate:
-                      const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 260,
-                    mainAxisExtent: 232,
-                    mainAxisSpacing: 14,
-                    crossAxisSpacing: 14,
-                  ),
-                  itemCount: frogCatalog.length,
-                  itemBuilder: (_, i) => _entry(frogCatalog[i]),
+            child: Column(children: [
+              _header(context),
+              ZoneTabs(
+                current: _zone,
+                isOpen: widget.pond.isOpen,
+                onSelect: (zone) => _pages.animateToPage(zone.index,
+                    duration: const Duration(milliseconds: 280),
+                    curve: Curves.easeOutCubic),
+              ),
+              Expanded(
+                child: PageView(
+                  controller: _pages,
+                  onPageChanged: (i) =>
+                      setState(() => _zone = Rarity.values[i]),
+                  children: [for (final zone in Rarity.values) _shelf(zone)],
                 ),
               ),
             ]),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _shelf(Rarity zone) {
+    if (!widget.pond.isOpen(zone)) {
+      final before = Rarity.values[zone.index - 1];
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: PixelPanel(
+            color: const Color(0xFFC3E3E2),
+            padding: const EdgeInsets.fromLTRB(28, 26, 28, 24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Transform.scale(
+                  scale: 2,
+                  child: const Padding(
+                      padding: EdgeInsets.all(8), child: PixelIcon.lock)),
+              const SizedBox(height: 18),
+              Text('${zone.label} 존은 아직 잠겨 있어요',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      color: inkColor,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              Text(
+                  keepWords('${howToOpen(zone)} '
+                      '(${widget.pond.metIn(before)}/${frogsIn(before).length})'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      color: inkColor.withValues(alpha: .8),
+                      fontSize: 14,
+                      height: 1.4)),
+            ]),
+          ),
+        ),
+      );
+    }
+    final frogs = frogsIn(zone);
+    final met = widget.pond.metIn(zone);
+    return CustomScrollView(
+      key: PageStorageKey(zone),
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 6, 20, 2),
+            child: Text('${zone.label} 개구리  $met / ${frogs.length}',
+                style: const TextStyle(
+                    color: inkColor,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700)),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          sliver: SliverGrid.builder(
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 260,
+              mainAxisExtent: 232,
+              mainAxisSpacing: 14,
+              crossAxisSpacing: 14,
+            ),
+            itemCount: frogs.length,
+            itemBuilder: (_, i) => _entry(frogs[i]),
+          ),
+        ),
+      ],
     );
   }
 

@@ -32,6 +32,9 @@ class PondMoment {
   /// 화면 왼쪽 끝이 연못의 몇 번째 칸인지.
   double camera = 0;
 
+  /// 열린 존까지의 페이지 수.
+  int openPages = 1;
+
   static const flight = 1.2;
   static const crouch = .2;
 }
@@ -43,10 +46,10 @@ class PondBackdrop {
   final Scene scene;
   final PondPalette palette;
   late final ui.Image sky = bakeSky(scene, palette);
-  final Map<int, ui.Image> _land = {};
+  final Map<(int, bool), ui.Image> _land = {};
 
-  ui.Image land(int page) =>
-      _land.putIfAbsent(page, () => bakeLand(scene, palette, page));
+  ui.Image land(int page, int open) => _land.putIfAbsent(
+      (page, page + 1 < open), () => bakeLand(scene, palette, page, open));
 
   void dispose() {
     sky.dispose();
@@ -88,7 +91,7 @@ class PondPainter extends CustomPainter {
     // 밀 때도 화면 픽셀 단위로만 움직여 도트가 떨리지 않게 한다.
     final camera =
         (m.camera * s.cell * ratio).roundToDouble() / ratio / s.cell;
-    final pages = s.openPages(m.residents.length);
+    final pages = m.openPages;
     final first = (camera / s.w).floor().clamp(0, pages - 1);
     final last = ((camera + s.w - .01) / s.w).floor().clamp(0, pages - 1);
 
@@ -103,7 +106,7 @@ class PondPainter extends CustomPainter {
         blend(rgbOf(palette.skyLow), 0xFFFFFF, .55 * (1 - palette.night)),
         lerp(.92, .28, palette.night));
     for (var p = first; p <= last; p++) {
-      _image(c, backdrop.land(p), p * s.w - camera);
+      _image(c, backdrop.land(p, pages), p * s.w - camera);
     }
     _glints(c, t, camera);
 
@@ -127,7 +130,7 @@ class PondPainter extends CustomPainter {
     for (var p = first; p <= last; p++) {
       _floaters(c, t, p);
     }
-    _frogs(c, t, camera, pages);
+    _frogs(c, t, camera);
     for (var p = first; p <= last; p++) {
       paintReeds(c, p * s.w + 2, s.h * .955, t);
       paintBush(c, s.bushOf(p), t,
@@ -141,6 +144,7 @@ class PondPainter extends CustomPainter {
     paintWillow(c, s, t);
     if (tinted) c.restore();
     _motes(c, t, camera);
+    _falling(c, t, s.pages[((camera + s.w / 2) / s.w).floor().clamp(0, pages - 1)].zone);
     c.restore();
   }
 
@@ -183,8 +187,7 @@ class PondPainter extends CustomPainter {
       (.08, .7, 7), (.66, .83, 8), (.97, .8, 7), (.5, .72, 7), (.3, .872, 6),
     ];
     final seats = [
-      for (final id in FrogId.values)
-        if (scene.pageOf(id) == page) scene.spotOf(id),
+      for (final id in scene.pages[page].frogs) scene.spotOf(id),
     ];
     final wide = scene.w / scene.groups;
     for (var g = 0; g < scene.groups; g++) {
@@ -204,11 +207,10 @@ class PondPainter extends CustomPainter {
     }
   }
 
-  void _frogs(Canvas c, double t, double camera, int pages) {
+  void _frogs(Canvas c, double t, double camera) {
     final near = [
       for (final id in FrogId.values)
-        if (scene.pageOf(id) < pages &&
-            scene.spotOf(id).dx > camera - 45 &&
+        if (scene.spotOf(id).dx > camera - 45 &&
             scene.spotOf(id).dx < camera + scene.w + 45)
           id,
     ]..sort((a, b) => scene.spotOf(a).dy.compareTo(scene.spotOf(b).dy));
@@ -245,6 +247,34 @@ class PondPainter extends CustomPainter {
     c.translate(at.dx.roundToDouble(), at.dy.roundToDouble());
     paintFlyingFrog(c, id);
     c.restore();
+  }
+
+  /// 존마다 흩날리는 것: 단풍, 꽃잎, 별가루.
+  void _falling(Canvas c, double t, Rarity zone) {
+    final colors = switch (zone) {
+      Rarity.common => null,
+      Rarity.rare => const [0xE8743C, 0xF7B154],
+      Rarity.epic => const [0xFFC4D6, 0xFFE6EE],
+      Rarity.legend => const [0xFFF6C9, 0xD8CCFF],
+    };
+    if (colors == null) return;
+    for (var i = 0; i < scene.w * .11; i++) {
+      final k = (t * (.045 + hash(i + 60) * .03) + hash(i + 61)) % 1;
+      final up = zone == Rarity.legend;
+      final y = scene.h * (up ? .92 - k * .75 : k * .95);
+      final x = (hash(i + 62) * scene.w +
+              math.sin(t * .8 + i * 2) * 5 -
+              (up ? 0 : k * 40)) %
+          scene.w;
+      final color = colors[i % 2];
+      if (up) {
+        if ((t * 1.5 + i).floor() % 3 == 0) continue;
+        box(c, x, y, 1, 1, color, 1 - k * .7);
+      } else {
+        final flat = (t * 2.5 + i).floor().isEven;
+        box(c, x, y, flat ? 2 : 1, flat ? 1 : 2, blend(color, 0x3A4470, palette.night * .45));
+      }
+    }
   }
 
   /// 낮에는 꽃가루, 밤에는 반딧불.

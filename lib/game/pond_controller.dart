@@ -43,6 +43,12 @@ class PondController extends ChangeNotifier {
   bool hasMet(FrogId id) => _met.containsKey(id);
   DateTime? metAt(FrogId id) => _met[id];
 
+  int metIn(Rarity zone) => frogsIn(zone).where((f) => hasMet(f.id)).length;
+
+  /// 앞 존의 개구리를 모두 만나야 다음 존이 열린다.
+  bool isOpen(Rarity zone) =>
+      frogCatalog.every((f) => f.rarity.index >= zone.index || hasMet(f.id));
+
   /// 다음에 찾아올 개구리. 모두 만났다면 null.
   FrogSpec? get next {
     for (final f in frogCatalog) {

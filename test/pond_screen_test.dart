@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frog_world/art/scene.dart';
@@ -5,6 +7,7 @@ import 'package:frog_world/game/frog_catalog.dart';
 import 'package:frog_world/game/pond_controller.dart';
 import 'package:frog_world/main.dart';
 import 'package:frog_world/screens/pixel_panel.dart';
+import 'package:frog_world/screens/zone_tabs.dart';
 
 class _Memory implements PondStore {
   String? data;
@@ -60,7 +63,7 @@ void main() {
     });
   }
 
-  testWidgets('다섯 마리마다 연못이 넓어지고, 밀어서 넘기고, 누르면 말한다', (tester) async {
+  testWidgets('연못을 밀거나 탭을 눌러 존을 넘기고, 누르면 말한다', (tester) async {
     const size = Size(390, 844);
     tester.view
       ..physicalSize = size
@@ -69,39 +72,18 @@ void main() {
     var now = DateTime(2026, 1, 1, 12);
     final pond = PondController(store: _Memory(), clock: () => now);
     await pond.load();
-    Future<void> meet(int count) async {
-      while (pond.residents.length < count) {
-        now = now.add(const Duration(hours: 3));
-        pond.tick();
-        pond.welcome();
-      }
-    }
-
+    await tester.pumpWidget(FrogWorldApp(pond: pond, fixedHour: 12));
     Future<void> settle() async {
       for (var i = 0; i < 25; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
     }
 
-    await meet(4);
-    await tester.pumpWidget(FrogWorldApp(pond: pond, fixedHour: 12));
+    Rarity zone() => tester.widget<ZoneTabs>(find.byType(ZoneTabs)).current;
     await settle();
-    expect(find.bySemanticsLabel('다음 연못'), findsNothing);
+    expect(zone(), Rarity.common);
+    expect(find.bySemanticsLabel('이전 연못'), findsNothing);
 
-    // 다섯 번째가 오면 여섯 번째 자리가 있는 새 연못이 열린다.
-    await meet(5);
-    await settle();
-    expect(find.bySemanticsLabel('다음 연못'), findsOneWidget);
-    await tester.drag(
-        find.bySemanticsLabel('다음 연못'), const Offset(-250, 0),
-        warnIfMissed: false);
-    await tester.dragFrom(const Offset(300, 420), const Offset(-250, 0));
-    await settle();
-    expect(find.bySemanticsLabel('이전 연못'), findsOneWidget);
-    expect(find.bySemanticsLabel('다음 연못'), findsNothing);
-
-    await tester.tap(find.bySemanticsLabel('이전 연못'));
-    await settle();
     final scene = Scene(size, 1);
     final tree =
         scene.toScreen(scene.spotOf(FrogId.tree) - const Offset(0, 10));
@@ -110,9 +92,101 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text(keepWords(words)), findsOneWidget);
     }
-    await meet(30);
+
+    // 일반 존을 다 모으기 전에는 밀어도, 눌러도 넘어가지 않는다.
+    for (var i = 0; i < 4; i++) {
+      await tester.dragFrom(const Offset(320, 420), const Offset(-250, 0));
+      await settle();
+    }
+    expect(zone(), Rarity.common);
+    await tester.tap(find.text('희귀'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.textContaining(keepWords('일반 개구리를 모두')), findsOneWidget);
+    expect(zone(), Rarity.common);
+    await tester.tap(find.text('일반'));
     await settle();
-    expect(pond.next, isNull);
+
+    // 열두 번째 손님이 오면 희귀 존이 열린다.
+    Future<void> skipTo(int count) async {
+      while (pond.residents.length < count) {
+        now = now.add(const Duration(hours: 3));
+        pond.tick();
+        pond.welcome();
+      }
+      now = now.add(const Duration(hours: 3));
+      await settle();
+    }
+
+    await skipTo(11);
+    await tester
+        .tapAt(scene.toScreen(scene.bushOf(0) - const Offset(0, 20)));
+    await settle();
+    await tester.tap(find.text('물방울 개구리가 놀러 왔어요'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('희귀 존이 열렸어요!'), findsOneWidget);
+    await tester.tap(find.text('희귀 존이 열렸어요!'));
+    await settle();
+    expect(zone(), Rarity.rare);
+
+    // 모두 모으면 끝까지 밀어 네 존을 순서대로 지나갈 수 있다.
+    await skipTo(30);
+    await tester.tap(find.text('일반'));
+    await settle();
+    final seen = [zone()];
+    for (var i = 1; i < scene.pages.length; i++) {
+      await tester.dragFrom(const Offset(320, 420), const Offset(-250, 0));
+      await settle();
+      expect(zone(), scene.pages[i].zone);
+      if (seen.last != zone()) seen.add(zone());
+    }
+    expect(seen, Rarity.values);
+    expect(find.bySemanticsLabel('다음 연못'), findsNothing);
+
+    await tester.tap(find.text('희귀'));
+    await settle();
+    expect(zone(), Rarity.rare);
+
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('도감은 마우스로도 위아래, 옆으로 끌린다', (tester) async {
+    tester.view
+      ..physicalSize = const Size(390, 844)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final pond = PondController(store: _Memory());
+    await pond.load();
+    await tester.pumpWidget(FrogWorldApp(pond: pond, fixedHour: 12));
+    Future<void> settle() async {
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    Future<void> mouseDrag(Offset by) async {
+      final g = await tester.startGesture(const Offset(200, 600),
+          kind: PointerDeviceKind.mouse);
+      for (var i = 0; i < 10; i++) {
+        await g.moveBy(by / 10);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await g.up();
+      await settle();
+    }
+
+    await settle();
+    await tester.tap(find.text('도감'));
+    await settle();
+    expect(find.text('일반 개구리  1 / 12'), findsOneWidget);
+    final before = tester.getTopLeft(find.text('청개구리')).dy;
+    await mouseDrag(const Offset(0, -150));
+    expect(tester.getTopLeft(find.text('청개구리')).dy, lessThan(before - 80));
+    await mouseDrag(const Offset(-300, 0));
+    expect(find.text('희귀 존은 아직 잠겨 있어요'), findsOneWidget);
+    await tester.tap(find.text('전설'));
+    await settle();
+    expect(find.text('전설 존은 아직 잠겨 있어요'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

@@ -1,20 +1,44 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import '../game/frog_catalog.dart';
 import 'dots.dart';
 import 'palette.dart';
 import 'scene.dart';
 
 /// 하늘과 해, 달. 연못을 옆으로 밀어도 따라오지 않는다.
 ui.Image bakeSky(Scene scene, PondPalette p) =>
-    (_Backdrop(scene, p, 0).._sky()).d.bake();
+    (_Backdrop(scene, p, 0, Rarity.common).._sky()).d.bake();
 
 /// [page]번째 페이지의 산과 숲, 물, 물가. 옆 페이지와 이어진다.
-ui.Image bakeLand(Scene scene, PondPalette p, int page) =>
-    (_Backdrop(scene, p, page)..paint()).d.bake();
+/// [open]은 열린 페이지 수. 아직 안 열린 존의 색은 비치지 않는다.
+ui.Image bakeLand(Scene scene, PondPalette p, int page, int open) {
+  final zone = scene.pages[page].zone;
+  Dots land(Rarity zone) =>
+      (_Backdrop(scene, p.inZone(zone), page, zone)..paint()).d;
+  final d = land(zone);
+  // 다른 존과 맞닿은 가장자리는 두 풍경의 도트를 흩어 섞는다.
+  const seam = 12;
+  void melt(int next, int Function(int k) column) {
+    if (next < 0 || next >= open) return;
+    final other = scene.pages[next].zone;
+    if (other == zone) return;
+    final o = land(other);
+    for (var k = 0; k < seam; k++) {
+      final x = column(k);
+      for (var y = 0; y < d.h; y++) {
+        if (hash(x * 7 + y * 131) < .5 * (1 - k / seam)) d.set(x, y, o.at(x, y));
+      }
+    }
+  }
+
+  melt(page - 1, (k) => k);
+  melt(page + 1, (k) => d.w - 1 - k);
+  return d.bake();
+}
 
 class _Backdrop {
-  _Backdrop(this.s, this.p, this.page)
+  _Backdrop(this.s, this.p, this.page, this.zone)
       : ox = page * s.w,
         d = Dots(s.w, s.h),
         treeTop = List.filled(s.w, s.shore);
@@ -22,6 +46,7 @@ class _Backdrop {
   final Scene s;
   final PondPalette p;
   final int page;
+  final Rarity zone;
 
   /// 이 페이지가 시작하는 칸.
   final int ox;
@@ -38,6 +63,7 @@ class _Backdrop {
     _hills();
     _trees();
     _water();
+    _afloat();
     _farBank();
     _nearBank();
   }
@@ -185,6 +211,34 @@ class _Backdrop {
       final c = i % 3 == 0 ? rgbOf(p.waterDeep) : rgbOf(p.waterFar);
       for (var u = x; u < x + n; u++) {
         if (u < w) d.set(u, y, blend(d.at(u, y), c, .55));
+      }
+    }
+  }
+
+  /// 물에 떨어진 단풍과 꽃잎, 물에 잠긴 별.
+  void _afloat() {
+    final colors = switch (zone) {
+      Rarity.common => const <int>[],
+      Rarity.rare => const [0xE8743C, 0xF7B154, 0xC9503A],
+      Rarity.epic => const [0xFFD6E2, 0xFFB7CB, 0xFFF1F5],
+      Rarity.legend => const [0xFFF6C9, 0xD8CCFF, 0xFFFFFF],
+    };
+    if (colors.isEmpty) return;
+    for (var i = 0; i < w * h / 520; i++) {
+      final x = (hash(i + 5000 + page * 313) * w).floor();
+      final y = shore + 8 + (hash(i + 5100 + page * 313) * (h * .9 - shore)).floor();
+      final c = colors[i % 3];
+      if (zone == Rarity.legend) {
+        d.set(x, y, c);
+        if (i % 7 == 0) {
+          final soft = blend(d.at(x + 1, y), c, .5);
+          for (final (dx, dy) in const [(1, 0), (-1, 0), (0, 1), (0, -1)]) {
+            d.set(x + dx, y + dy, soft);
+          }
+        }
+      } else {
+        d.box(x, y, 2, 1, lit(c));
+        if (i.isEven) d.set(x + 1, y + 1, lit(c));
       }
     }
   }

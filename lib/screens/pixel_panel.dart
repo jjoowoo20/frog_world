@@ -118,6 +118,17 @@ class PixelIcon extends StatelessWidget {
     '...#...',
   ], {});
 
+  static const lock = PixelIcon('lock', [
+    '..###..',
+    '.#...#.',
+    '.#...#.',
+    '#######',
+    '#yyyyy#',
+    '#yy#yy#',
+    '#yyyyy#',
+    '#######',
+  ], {'y': 0xF7DD85});
+
   static const turn = PixelIcon('turn', [
     '....##.',
     '...#w#.',

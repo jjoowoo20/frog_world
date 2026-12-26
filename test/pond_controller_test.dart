@@ -50,6 +50,11 @@ void main() {
     expect([for (final f in frogCatalog) f.id], FrogId.values);
     expect({for (final f in frogCatalog) f.name}.length, 30);
     expect({for (final f in frogCatalog) ...f.talk}.length, 90);
+    expect([for (final zone in Rarity.values) frogsIn(zone).length],
+        [12, 9, 6, 3]);
+    // 해금 순서는 일반부터 전설까지 존 순서를 따른다.
+    final ranks = [for (final f in frogCatalog) f.rarity.index];
+    expect(ranks, [...ranks]..sort());
   });
 
   test('대기 시간은 5분씩 길어진다', () {
@@ -76,6 +81,23 @@ void main() {
       pond.tick();
     }
     expect(pond.remaining, isNull);
+  });
+
+  test('한 존을 다 모아야 다음 존이 열린다', () async {
+    final pond = open();
+    await pond.load();
+    while (pond.next != null) {
+      final opened = [for (final z in Rarity.values) if (pond.isOpen(z)) z];
+      // 열린 마지막 존에만 다음 손님이 온다.
+      expect(pond.next!.rarity, opened.last);
+      for (final z in opened.take(opened.length - 1)) {
+        expect(pond.metIn(z), frogsIn(z).length);
+      }
+      now = now.add(const Duration(hours: 3));
+      pond.tick();
+      pond.welcome();
+    }
+    expect(Rarity.values.every(pond.isOpen), isTrue);
   });
 
   test('안 눌러도 도망가지 않고, 기다린 시간이 다음으로 넘어가지 않는다', () async {

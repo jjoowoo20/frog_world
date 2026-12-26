@@ -3,11 +3,14 @@ import 'dart:ui';
 
 import '../game/frog_catalog.dart';
 
+/// 연못 한 페이지: 어느 존이고 누가 앉는지.
+typedef PondPage = ({Rarity zone, List<FrogId> frogs});
+
 /// 화면을 도트 칸으로 나눈 장면.
 ///
 /// 한 칸은 언제나 실제 화면 픽셀의 정수 배라 도트가 뭉개지지 않는다.
-/// 연못은 화면 하나 폭의 [페이지]가 옆으로 이어진 모양이고,
-/// 개구리는 다섯 마리씩 무리 지어 앉는다. 넓은 창은 한 페이지에 여러 무리가 든다.
+/// 연못은 화면 하나 폭의 페이지가 옆으로 이어진 모양이고, 희귀도별 존 순서로
+/// 놓인다. 넓은 창은 한 페이지에 개구리 무리가 여럿 든다.
 class Scene {
   factory Scene(Size size, double pixelRatio) {
     final byHeight = (size.height * pixelRatio / 270).round();
@@ -17,9 +20,18 @@ class Scene {
         cell, (size.width / cell).ceil(), (size.height / cell).ceil());
   }
 
-  Scene._(this.cell, this.w, this.h) : groups = math.max(1, w ~/ 150);
-
-  static const groupSize = 5;
+  Scene._(this.cell, this.w, this.h) : groups = math.max(1, w ~/ 150) {
+    for (final zone in Rarity.values) {
+      final all = [for (final f in frogsIn(zone)) f.id];
+      final count = (all.length / (5 * groups)).ceil();
+      for (var i = 0; i < count; i++) {
+        final frogs = all.sublist(
+            _share(all.length, count, i), _share(all.length, count, i + 1));
+        _seat(pages.length, frogs);
+        pages.add((zone: zone, frogs: frogs));
+      }
+    }
+  }
 
   /// 한 칸의 논리 픽셀 크기.
   final double cell;
@@ -30,42 +42,74 @@ class Scene {
   /// 한 페이지에 드는 무리 수.
   final int groups;
 
+  final List<PondPage> pages = [];
+  final Map<FrogId, Offset> _spots = {};
+  final Map<FrogId, int> _pageOf = {};
+
   int get cx => w ~/ 2;
   int get shore => (h * .345).round();
 
   double get _groupW => w / groups;
   double get _spread => (_groupW / 125).clamp(1, 1.9);
 
-  /// 무리마다 돌려 쓰는 세 가지 자리 배치. (가운데에서 옆으로, 높이 비율)
-  static const _layouts = [
-    [(-9, .655), (34, .53), (-34, .492), (36, .74), (-36, .845)],
-    [(36, .5), (-34, .535), (3, .605), (38, .73), (-30, .8)],
-    [(-32, .5), (28, .53), (-6, .635), (38, .725), (-34, .8)],
-  ];
+  /// [total]을 [parts]로 고르게 나눌 때 [i]번째 몫이 시작하는 곳. 앞쪽이 더 많다.
+  static int _share(int total, int parts, int i) =>
+      (total * i / parts).ceil();
 
-  int pageOf(FrogId id) => id.index ~/ (groupSize * groups);
+  /// 무리의 머릿수마다 돌려 쓰는 자리 배치. (가운데에서 옆으로, 높이 비율)
+  static const _layouts = {
+    1: [
+      [(-2, .63)],
+      [(4, .58)],
+    ],
+    2: [
+      [(-28, .55), (24, .69)],
+    ],
+    3: [
+      [(-30, .54), (31, .6), (-14, .755)],
+      [(29, .53), (-31, .61), (8, .735)],
+    ],
+    4: [
+      [(-9, .655), (34, .53), (-34, .5), (-32, .82)],
+      [(-32, .5), (30, .54), (-8, .65), (34, .755)],
+      [(34, .5), (-33, .56), (14, .64), (-22, .78)],
+    ],
+    5: [
+      [(-9, .655), (34, .53), (-34, .492), (36, .74), (-36, .845)],
+      [(36, .5), (-34, .535), (3, .605), (38, .73), (-30, .8)],
+    ],
+  };
 
-  int get allPages => pageOf(FrogId.values.last) + 1;
+  void _seat(int page, List<FrogId> frogs) {
+    for (var g = 0; g < groups; g++) {
+      final from = _share(frogs.length, groups, g);
+      final to = _share(frogs.length, groups, g + 1);
+      if (from == to) continue;
+      final options = _layouts[to - from]!;
+      final layout = options[(page + g) % options.length];
+      for (var i = from; i < to; i++) {
+        final (x, y) = layout[i - from];
+        _pageOf[frogs[i]] = page;
+        _spots[frogs[i]] = Offset(
+            (page * w + (g + .5) * _groupW + x * _spread).roundToDouble(),
+            (h * y).roundToDouble());
+      }
+    }
+  }
 
-  /// 지금까지 열린 페이지 수. 다음 손님의 자리까지 보인다.
-  int openPages(int residents) =>
-      math.min(residents, FrogId.values.length - 1) ~/ (groupSize * groups) + 1;
+  int pageOf(FrogId id) => _pageOf[id]!;
 
-  double _groupCenter(int group) => (group + .5) * _groupW;
+  /// 존의 첫 페이지.
+  int firstPageOf(Rarity zone) => pages.indexWhere((p) => p.zone == zone);
 
   /// 개구리가 앉는 자리(발밑). 첫 페이지 왼쪽 위가 원점.
-  Offset spotOf(FrogId id) {
-    final group = id.index ~/ groupSize;
-    final (x, y) = _layouts[group % _layouts.length][id.index % groupSize];
-    return Offset((_groupCenter(group) + x * _spread).roundToDouble(),
-        (h * y).roundToDouble());
-  }
+  Offset spotOf(FrogId id) => _spots[id]!;
 
   /// 페이지마다 하나씩 있는 풀숲의 밑동 가운데.
   Offset bushOf(int page) => Offset(
       page * w +
           math
-              .min(w - 29, _groupCenter(groups - 1) + 34 * _spread)
+              .min(w - 29, (groups - .5) * _groupW + 34 * _spread)
               .roundToDouble(),
       h - 5);
 

@@ -23,10 +23,11 @@ Future<void> _save(String name, Size size, void Function(Canvas) draw) async {
 }
 
 Future<void> _pond(String name, Size size, double hour, PondMoment m,
-    {int page = 0}) {
+    {int page = 0, double slide = 0}) {
   final scene = Scene(size, 1);
   final back = PondBackdrop(scene, PondPalette.at(hour));
-  m.camera = page * scene.w + 0.0;
+  m.openPages = scene.pages.length;
+  m.camera = (page + slide) * scene.w;
   return _save(
       name,
       size,
@@ -62,8 +63,10 @@ void main() {
             ..approach = 1
             ..residents = [FrogId.tree]
             ..guest = FrogId.sleepy);
-      for (var page = 1; page < 6; page++) {
-        await _pond('page$page', phone, page == 5 ? 2 : 11, all(6 + page * 3),
+      await _pond('zone_night', phone, 23, all(9), page: 5);
+      await _pond('seam', phone, 12, all(9), page: 4, slide: .5);
+      for (var page = 1; page < 8; page++) {
+        await _pond('page$page', phone, page.isEven ? 11 : 12, all(6 + page * 3),
             page: page);
       }
       // 개구리별 버릇을 시간순으로 늘어놓은 표 (열다섯 마리씩)

@@ -1,5 +1,7 @@
 import 'dart:ui';
 
+import '../game/frog_catalog.dart';
+
 /// 하루 중 한 시각의 연못 색. 시각 사이는 부드럽게 섞인다.
 class PondPalette {
   const PondPalette({
@@ -121,6 +123,69 @@ class PondPalette {
       if (hour >= h0 && hour <= h1) return _mix(a, b, (hour - h0) / (h1 - h0));
     }
     return _night;
+  }
+
+  /// 존마다 다른 풍경 색: 단풍 숲, 벚꽃 연못, 별빛 연못.
+  PondPalette inZone(Rarity zone) {
+    // 밤에는 물든 색도 함께 어두워진다.
+    Color dye(Color from, int to, double amount) {
+      final dim = 1 - night * .5;
+      final c = Color(0xFF000000 | to);
+      return Color.lerp(
+          from,
+          Color.from(
+              alpha: 1,
+              red: c.r * tint.r * dim,
+              green: c.g * tint.g * dim,
+              blue: c.b * tint.b * dim),
+          amount)!;
+    }
+
+    PondPalette dyed(
+            {required (int, int) tree,
+            required (int, int) grass,
+            required (int, int, int) water,
+            required int hill,
+            required double soak}) =>
+        PondPalette(
+          skyTop: skyTop,
+          skyMid: skyMid,
+          skyLow: skyLow,
+          hillFar: dye(hillFar, hill, .3),
+          hillNear: dye(hillNear, hill, .5),
+          treeDark: dye(treeDark, tree.$1, .88),
+          treeLight: dye(treeLight, tree.$2, .88),
+          grassDark: dye(grassDark, grass.$1, .88),
+          grassLight: dye(grassLight, grass.$2, .88),
+          waterFar: dye(waterFar, water.$1, soak),
+          waterMid: dye(waterMid, water.$2, soak),
+          waterDeep: dye(waterDeep, water.$3, soak),
+          glint: glint,
+          tint: tint,
+          night: night,
+        );
+
+    return switch (zone) {
+      Rarity.common => this,
+      Rarity.rare => dyed(
+          tree: (0xB4583C, 0xF7B154),
+          grass: (0xA88B4A, 0xE3C76A),
+          water: (0xCFE3C4, 0x93C9B4, 0x6BA9A6),
+          hill: 0xE0B48C,
+          soak: .6),
+      Rarity.epic => dyed(
+          tree: (0xD87799, 0xFFCBDA),
+          grass: (0x7DB07A, 0xC4E3A0),
+          water: (0xF0DDEB, 0xB9C6E6, 0x8FAAD6),
+          hill: 0xE7BBD2,
+          soak: .75),
+      Rarity.legend => dyed(
+          tree: (0x403C82, 0x9A86DC),
+          grass: (0x55509E, 0x9C92E6),
+          water: (0xB7A8EA, 0x7C78CE, 0x5550A6),
+          hill: 0x7F74C4,
+          soak: .9),
+    };
   }
 
   /// 색이 같은 시각끼리는 같은 값. 배경을 다시 그릴지 정하는 데 쓴다.

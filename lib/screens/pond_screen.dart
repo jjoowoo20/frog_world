@@ -11,6 +11,7 @@ import '../game/frog_catalog.dart';
 import '../game/pond_controller.dart';
 import 'book_screen.dart';
 import 'pixel_panel.dart';
+import 'zone_tabs.dart';
 
 class PondScreen extends StatefulWidget {
   const PondScreen({super.key, required this.pond, this.fixedHour});
@@ -45,9 +46,17 @@ class _PondScreenState extends State<PondScreen>
   /// 보고 있는 페이지와, 그쪽으로 미끄러지는 중인지.
   int _page = -1;
   bool _dragging = false;
+
+  /// 끄는 동안 가운데에 걸린 존까지 따라가는 탭.
+  Rarity _zone = Rarity.common;
   double _lastTime = 0;
 
   FrogSpec? _card;
+
+  /// 새로 열렸다고 알려 줄 존과, 잠겨 있다고 알려 줄 존.
+  Rarity? _opened;
+  Rarity? _locked;
+  double _lockedAt = -1e9;
   FrogSpec? _speaker;
   String _words = '';
   final Map<FrogId, int> _said = {};
@@ -86,6 +95,7 @@ class _PondScreenState extends State<PondScreen>
       ..guest = pond.someoneWaiting ? pond.next!.id : null
       ..approach = pond.approach
       ..remaining = pond.remaining;
+    if (_bakedFor != null) _moment.openPages = _pages;
     if (mounted) setState(() {});
   }
 
@@ -109,12 +119,19 @@ class _PondScreenState extends State<PondScreen>
       _moment.ripples.add((_scene.spotOf(id), t));
       setState(() => _card = specOf(id));
     }
+    if (_locked != null && t - _lockedAt > 2.6) {
+      setState(() => _locked = null);
+    }
     if (_speaker != null && t - _spokeAt > 2.4) {
       setState(() => _speaker = null);
     }
     // 웹에서는 첫 순간 화면 크기가 0이라 아직 연못이 없을 수 있다.
     if (_bakedFor == null) return;
     final sliding = _slide(t - _lastTime);
+    final middle = (_moment.camera / _scene.w + .5).floor().clamp(0, _pages - 1);
+    if (_scene.pages[middle].zone != _zone) {
+      setState(() => _zone = _scene.pages[middle].zone);
+    }
     _lastTime = t;
     // 날아오거나 연못을 미는 동안만 매끄럽게.
     final frame = (t * _framesPerSecond).floor();
@@ -124,7 +141,8 @@ class _PondScreenState extends State<PondScreen>
     }
   }
 
-  int get _pages => _scene.openPages(_moment.residents.length);
+  int get _pages =>
+      _scene.pages.where((p) => pond.isOpen(p.zone)).length;
 
   /// 카메라를 지금 페이지로 부드럽게 옮긴다. 움직였으면 참.
   bool _slide(double dt) {
@@ -180,6 +198,7 @@ class _PondScreenState extends State<PondScreen>
     // 처음 켜면 가장 최근에 온 개구리 앞에서 시작한다.
     if (_page < 0) _page = _scene.pageOf(pond.residents.last.id);
     _page = _page.clamp(0, _pages - 1);
+    _moment.openPages = _pages;
     if (!_dragging) _moment.camera = _page * _scene.w + 0.0;
     final old = _backdrop;
     _backdrop = PondBackdrop(_scene, PondPalette.at(_hour()));
@@ -191,6 +210,10 @@ class _PondScreenState extends State<PondScreen>
   void _onTap(TapUpDetails d) {
     if (_card != null) {
       setState(() => _card = null);
+      return;
+    }
+    if (_opened != null) {
+      _enterOpened();
       return;
     }
     final at =
@@ -225,11 +248,35 @@ class _PondScreenState extends State<PondScreen>
     }
   }
 
+  /// 새로 열린 존으로 구경 간다.
+  void _enterOpened() {
+    final zone = _opened!;
+    setState(() => _opened = null);
+    _goTo(_scene.firstPageOf(zone));
+  }
+
+  /// 잠긴 존 바로 앞, 아직 다 못 모은 존.
+  Rarity get _blocking => Rarity.values[_locked!.index - 1];
+
+  void _pickZone(Rarity zone) {
+    if (pond.isOpen(zone)) {
+      _goTo(_scene.firstPageOf(zone));
+      return;
+    }
+    setState(() {
+      _locked = zone;
+      _lockedAt = _moment.t;
+    });
+  }
+
   void _welcome(int page) {
     // 앞 손님이 아직 공중에 있으면 기다린다.
     if (!_splashed) return;
+    final openBefore = Rarity.values.where(pond.isOpen).length;
     final guest = pond.welcome();
     if (guest == null) return;
+    final openNow = Rarity.values.where(pond.isOpen).length;
+    if (openNow > openBefore) _opened = Rarity.values[openNow - 1];
     _arrivedAt = _moment.t;
     _moment
       ..arriving = guest.id
@@ -317,19 +364,56 @@ class _PondScreenState extends State<PondScreen>
               ]),
             ),
           ),
+          if (_card == null && !(_opened != null && _splashed))
+            Positioned(
+              left: 6,
+              right: 6,
+              top: pad.top + 8,
+              child: Center(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  ZoneTabs(
+                    current: _zone,
+                    isOpen: pond.isOpen,
+                    onSelect: _pickZone,
+                  ),
+                  if (_locked != null)
+                    PixelPanel(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 9),
+                      child: Text(
+                          keepWords('${howToOpen(_locked!)} '
+                              '(${pond.metIn(_blocking)}/${frogsIn(_blocking).length})'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              color: inkColor,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700)),
+                    ),
+                ]),
+              ),
+            ),
           Positioned(
             left: 20,
             right: 20,
             top: pad.top + 28,
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 260),
-              child: _card == null
-                  ? const SizedBox(width: double.infinity)
-                  : _WelcomeCard(
+              child: _card != null
+                  ? _WelcomeCard(
                       key: ValueKey(_card!.id),
-                      spec: _card!,
+                      title: '${_card!.name}가 놀러 왔어요',
+                      line: _card!.line,
                       onTap: () => setState(() => _card = null),
-                    ),
+                    )
+                  : _opened != null && _splashed
+                      ? _WelcomeCard(
+                          key: ValueKey(_opened),
+                          color: zoneColors[_opened]!,
+                          title: '${_opened!.label} 존이 열렸어요!',
+                          line: '눌러서 새 연못을 구경해 보세요',
+                          onTap: _enterOpened,
+                        )
+                      : const SizedBox(width: double.infinity),
             ),
           ),
         ]);
@@ -367,7 +451,7 @@ class _PondScreenState extends State<PondScreen>
     setState(() => _card = null);
     await Navigator.of(context).push(PageRouteBuilder<void>(
       transitionDuration: const Duration(milliseconds: 220),
-      pageBuilder: (_, _, _) => BookScreen(pond: pond),
+      pageBuilder: (_, _, _) => BookScreen(pond: pond, zone: _zone),
       transitionsBuilder: (_, a, _, child) =>
           FadeTransition(opacity: a, child: child),
     ));
@@ -375,9 +459,15 @@ class _PondScreenState extends State<PondScreen>
 }
 
 class _WelcomeCard extends StatelessWidget {
-  const _WelcomeCard({super.key, required this.spec, required this.onTap});
+  const _WelcomeCard(
+      {super.key,
+      required this.title,
+      required this.line,
+      required this.onTap,
+      this.color = paperColor});
 
-  final FrogSpec spec;
+  final String title, line;
+  final Color color;
   final VoidCallback onTap;
 
   @override
@@ -386,16 +476,17 @@ class _WelcomeCard extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 360),
           child: PixelPanel(
             onTap: onTap,
+            color: color,
             padding: const EdgeInsets.fromLTRB(24, 18, 24, 20),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text('${spec.name}가 놀러 왔어요',
+              Text(title,
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                       color: inkColor,
                       fontSize: 20,
                       fontWeight: FontWeight.w800)),
               const SizedBox(height: 6),
-              Text(keepWords(spec.line),
+              Text(keepWords(line),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                       color: inkColor.withValues(alpha: .8),
