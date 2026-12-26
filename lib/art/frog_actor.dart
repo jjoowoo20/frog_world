@@ -15,10 +15,10 @@ bool isSoaking(FrogId id) =>
 /// [t]는 흐르는 시간(초), [tapped]는 마지막으로 눌린 뒤 지난 시간,
 /// [night]는 0 낮, 1 밤.
 void paintFrog(Canvas c, FrogId id, double t,
-    {double tapped = 1e9, double night = 0}) {
+    {double tapped = 1e9, double night = 0, bool playingStone = false}) {
   c.save();
   c.translate(-widthOf(id) / 2, -frogH.toDouble());
-  final a = _Act(c, id, t, tapped, night);
+  final a = _Act(c, id, t, tapped, night)..playingStone = playingStone;
   switch (id) {
     case FrogId.tree:
       a.tree();
@@ -163,6 +163,9 @@ class _Act {
   final Canvas c;
   final FrogId id;
   final double t, tapped, night;
+
+  /// 사건 때문에 끝까지 돌인 척해야 하는 중.
+  bool playingStone = false;
 
   /// 몸 가운데 칸.
   final int mid;
@@ -521,7 +524,7 @@ class _Act {
 
   // 조약돌 개구리: 돌인 척
   void pebble() {
-    final hiding = during(9, 5.5) && tapped > 1.5;
+    final hiding = (during(9, 5.5) || playingStone) && tapped > 1.5;
     if (!hiding) {
       frog(eyes: during(9, 1.2, 5.6) ? Eyes.half : idleEyes);
       return;

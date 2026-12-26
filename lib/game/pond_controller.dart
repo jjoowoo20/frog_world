@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import 'frog_catalog.dart';
+import 'incidents.dart';
 
 /// 저장소 경계. 테스트에서는 메모리 구현으로 바꿔 끼운다.
 abstract interface class PondStore {
@@ -31,6 +32,9 @@ class PondController extends ChangeNotifier {
   final double speed;
 
   final Map<FrogId, DateTime> _met = {};
+
+  /// 처음 목격한 때.
+  final Map<IncidentId, DateTime> _tales = {};
   Duration _waited = Duration.zero;
   late DateTime _lastSeen = _clock();
   late DateTime _lastSaved = _lastSeen;
@@ -42,6 +46,21 @@ class PondController extends ChangeNotifier {
 
   bool hasMet(FrogId id) => _met.containsKey(id);
   DateTime? metAt(FrogId id) => _met[id];
+
+  DateTime? witnessedAt(IncidentId id) => _tales[id];
+  int get witnessed => _tales.length;
+
+  /// 등장하는 개구리를 모두 만난 사건만 벌어진다.
+  bool canHappen(Incident i) => i.cast.every(hasMet);
+
+  /// 사건을 끝까지 지켜봤다. 처음 본 것이면 참.
+  bool witness(IncidentId id) {
+    if (_tales.containsKey(id)) return false;
+    _tales[id] = _clock();
+    save();
+    notifyListeners();
+    return true;
+  }
 
   int metIn(Rarity zone) => frogsIn(zone).where((f) => hasMet(f.id)).length;
 
@@ -82,6 +101,7 @@ class PondController extends ChangeNotifier {
       // 저장이 깨졌어도 연못은 열려야 한다.
       debugPrint('저장을 읽지 못해 새 연못으로 시작합니다: $e');
       _met.clear();
+      _tales.clear();
       _waited = Duration.zero;
       _lastSeen = _clock();
     }
@@ -96,6 +116,14 @@ class PondController extends ChangeNotifier {
       final at = met[f.id.name];
       if (at != null) {
         _met[f.id] = DateTime.fromMillisecondsSinceEpoch(at as int);
+      }
+    }
+    // 목격담이 생기기 전의 저장에는 이 칸이 없다.
+    final tales = data['tales'] as Map<String, dynamic>? ?? const {};
+    for (final i in IncidentId.values) {
+      final at = tales[i.name];
+      if (at != null) {
+        _tales[i] = DateTime.fromMillisecondsSinceEpoch(at as int);
       }
     }
     _waited = Duration(milliseconds: data['waited'] as int);
@@ -139,7 +167,11 @@ class PondController extends ChangeNotifier {
             for (final e in _met.entries)
               e.key.name: e.value.millisecondsSinceEpoch,
           },
-          'waited': _waited.inMilliseconds,
+          'tales': {
+          for (final e in _tales.entries)
+            e.key.name: e.value.millisecondsSinceEpoch,
+        },
+        'waited': _waited.inMilliseconds,
           'seen': _lastSeen.millisecondsSinceEpoch,
         }),
       );

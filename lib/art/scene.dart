@@ -105,6 +105,30 @@ class Scene {
   /// 개구리가 앉는 자리(발밑). 첫 페이지 왼쪽 위가 원점.
   Offset spotOf(FrogId id) => _spots[id]!;
 
+  /// 놀러 온 개구리가 연잎을 대는 자리. 주인 가까이, 남의 자리는 피해서.
+  /// [taken]은 이미 다른 손님이 차지한 곳.
+  Offset visitSpot(FrogId host, [List<Offset> taken = const []]) {
+    final page = pageOf(host), home = spotOf(host), bush = bushOf(page);
+    final seats = [for (final id in pages[page].frogs) spotOf(id), ...taken];
+    var best = home, bestScore = double.negativeInfinity;
+    for (var x = page * w + 24.0; x <= (page + 1) * w - 24; x += 4) {
+      for (var y = (h * .5).roundToDouble(); y <= h * .84; y += 4) {
+        final at = Offset(x, y);
+        if ((x - bush.dx).abs() < 52 && y > bush.dy - 34) continue;
+        // 세로로는 서른 칸쯤만 떨어져도 겹치지 않는다.
+        double gap(Offset o) =>
+            math.sqrt(math.pow((x - o.dx) / 42, 2) + math.pow((y - o.dy) / 30, 2));
+        final room = seats.map(gap).reduce(math.min);
+        final score = math.min(room, 1.05) * 100 - (at - home).distance * .35;
+        if (score > bestScore) {
+          best = at;
+          bestScore = score;
+        }
+      }
+    }
+    return best;
+  }
+
   /// 페이지마다 하나씩 있는 풀숲의 밑동 가운데.
   Offset bushOf(int page) => Offset(
       page * w +

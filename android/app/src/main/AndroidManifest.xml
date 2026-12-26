@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application
-        android:label="frog_world"
+        android:label="프로그 월드"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

@@ -60,3 +60,6 @@ GoogleService-Info.plist
 firebase_options.dart
 service-account*.json
 .claude/
+
+# 안드로이드 빌드가 남기는 임시 폴더
+/android/.kotlin/

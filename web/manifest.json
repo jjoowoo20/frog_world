@@ -1,11 +1,11 @@
 {
-    "name": "frog_world",
-    "short_name": "frog_world",
+    "name": "프로그 월드",
+    "short_name": "프로그 월드",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#8FD0D2",
+    "theme_color": "#8FD0D2",
+    "description": "연못을 켜 두면 개구리가 한 마리씩 놀러 오는 힐링 게임",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

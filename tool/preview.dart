@@ -10,6 +10,7 @@ import 'package:frog_world/art/palette.dart';
 import 'package:frog_world/art/pond_painter.dart';
 import 'package:frog_world/art/scene.dart';
 import 'package:frog_world/game/frog_catalog.dart';
+import 'package:frog_world/game/incidents.dart';
 
 Future<void> _save(String name, Size size, void Function(Canvas) draw) async {
   final r = ui.PictureRecorder();
@@ -68,6 +69,40 @@ void main() {
       for (var page = 1; page < 8; page++) {
         await _pond('page$page', phone, page.isEven ? 11 : 12, all(6 + page * 3),
             page: page);
+      }
+      // 사건마다 가장 볼만한 순간
+      const peak = {
+        IncidentId.flyDuel: 5.0, IncidentId.leafBlanket: 7.0,
+        IncidentId.jumpClass: 11.0, IncidentId.mudBall: 10.0,
+        IncidentId.yawnChain: 10.5, IncidentId.stoneSeat: 7.0,
+        IncidentId.rainShare: 9.0, IncidentId.honeyMilk: 9.5,
+        IncidentId.spoiler: 8.0, IncidentId.hotSpring: 9.0,
+        IncidentId.petalVsSnow: 6.8, IncidentId.duet: 7.0,
+        IncidentId.mirror: 9.5, IncidentId.leak: 5.6,
+        IncidentId.bootOwner: 10.4, IncidentId.wish: 9.0,
+      };
+      const small = Size(390, 844);
+      final scene = Scene(small, 1);
+      for (var sheet = 0; sheet < 2; sheet++) {
+        final back = PondBackdrop(scene, PondPalette.at(sheet == 0 ? 12 : 13));
+        await _save('incidents$sheet', const Size(1600, 1180), (c) {
+          for (var k = 0; k < 8; k++) {
+            final i = incidents[sheet * 8 + k];
+            final m = all(20)
+              ..openPages = scene.pages.length
+              ..camera = scene.pageOf(i.host) * scene.w + 0.0
+              ..begin(i, scene)
+              ..incidentAge = peak[i.id]!;
+            c.save();
+            c.translate(k % 4 * 400.0, k ~/ 4 * 590.0);
+            c.clipRect(const Rect.fromLTWH(0, 0, 390, 580));
+            c.translate(0, -230);
+            PondPainter(
+                    moment: m, backdrop: back, ratio: 1, repaint: ValueNotifier(0))
+                .paint(c, small);
+            c.restore();
+          }
+        });
       }
       // 개구리별 버릇을 시간순으로 늘어놓은 표 (열다섯 마리씩)
       const times = [0.6, 2.6, 4.4, 5.6, 8.2];

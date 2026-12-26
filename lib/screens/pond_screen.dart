@@ -8,15 +8,30 @@ import '../art/pond_painter.dart';
 import '../art/scene.dart';
 import '../art/scenery.dart';
 import '../game/frog_catalog.dart';
+import '../game/incidents.dart';
 import '../game/pond_controller.dart';
+import '../game/settings.dart';
+import '../game/sound.dart';
 import 'book_screen.dart';
 import 'pixel_panel.dart';
+import 'settings_sheet.dart';
 import 'zone_tabs.dart';
 
 class PondScreen extends StatefulWidget {
-  const PondScreen({super.key, required this.pond, this.fixedHour});
+  const PondScreen(
+      {super.key,
+      required this.pond,
+      required this.settings,
+      this.sound = const PondSound(),
+      this.fixedHour,
+      this.hurry = 1});
 
   final PondController pond;
+  final Settings settings;
+  final PondSound sound;
+
+  /// 개발용: 사건이 몇 배 자주 벌어지는지.
+  final double hurry;
 
   /// 개발용: 하루 중 시각을 고정한다.
   final double? fixedHour;
@@ -57,10 +72,21 @@ class _PondScreenState extends State<PondScreen>
   Rarity? _opened;
   Rarity? _locked;
   double _lockedAt = -1e9;
-  FrogSpec? _speaker;
+  FrogId? _speaker;
+
+  /// 사건: 다음에 벌어질 때, 지금 것이 시작된 때, 다음 대사 차례.
+  final _luck = math.Random();
+  late double _nextIncident = _after(25, 45);
+  double _incidentAt = 0;
+  int _beat = 0;
+
+  /// 방금 목격담에 적힌 사건과, 도감에서 아직 안 본 목격담이 있는지.
+  Incident? _tale;
+  double _taleAt = -1e9;
+  bool _freshTale = false;
   String _words = '';
   final Map<FrogId, int> _said = {};
-  double _spokeAt = -1e9;
+  double _hushAt = -1e9;
 
   PondController get pond => widget.pond;
 
@@ -86,7 +112,77 @@ class _PondScreenState extends State<PondScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     pond.tick();
-    if (state != AppLifecycleState.resumed) pond.save();
+    if (state == AppLifecycleState.resumed) return;
+    pond.save();
+    widget.sound.crickets(false);
+  }
+
+  /// 지금부터 [from]~[to]초 사이의 어느 때.
+  double _after(double from, double to) =>
+      _moment.t +
+      math.max(2, (from + _luck.nextDouble() * (to - from)) / widget.hurry);
+
+  void _say(FrogId id, String words, [double seconds = 2.4]) {
+    _moment.tappedAt[id] = _moment.t;
+    widget.sound.croak(id);
+    if (words.isEmpty) return;
+    setState(() {
+      _speaker = id;
+      _words = words;
+      _hushAt = _moment.t + seconds;
+    });
+  }
+
+  /// 보고 있는 연못에서 사건이 벌어지게 하고, 진행하고, 끝낸다.
+  void _runIncident(double t, {required bool still}) {
+    final i = _moment.incident;
+    if (i == null) {
+      if (t < _nextIncident || !still) return;
+      final here = [
+        for (final i in incidents)
+          if (pond.canHappen(i) && _scene.pageOf(i.host) == _page) i,
+      ];
+      if (here.isEmpty) {
+        _nextIncident = _after(10, 15);
+        return;
+      }
+      final fresh = [
+        for (final i in here)
+          if (pond.witnessedAt(i.id) == null) i,
+      ];
+      final pool = fresh.isEmpty ? here : fresh;
+      _moment.begin(pool[_luck.nextInt(pool.length)], _scene);
+      _incidentAt = t;
+      _beat = 0;
+      return;
+    }
+    // 다른 데로 가 버리면 그 사건은 못 본 것이다.
+    if (_scene.pageOf(i.host) != _page) {
+      _dropIncident();
+      return;
+    }
+    final age = _moment.incidentAge = t - _incidentAt;
+    if (_beat < i.beats.length && age >= i.beats[_beat].at) {
+      final b = i.beats[_beat++];
+      _say(b.who, b.text);
+    }
+    if (age < i.length) return;
+    _dropIncident();
+    if (pond.witness(i.id)) {
+      widget.sound.chime();
+      setState(() {
+        _tale = i;
+        _taleAt = t;
+        _freshTale = true;
+      });
+    }
+  }
+
+  void _dropIncident() {
+    _moment.finish();
+    // 볼 게 남아 있으면 2~4분, 다 봤으면 조금 더 뜸하게.
+    final all = pond.witnessed == incidents.length;
+    _nextIncident = all ? _after(200, 400) : _after(120, 240);
   }
 
   void _sync() {
@@ -117,25 +213,37 @@ class _PondScreenState extends State<PondScreen>
       _splashed = true;
       final id = _moment.arriving!;
       _moment.ripples.add((_scene.spotOf(id), t));
+      widget.sound.plop();
       setState(() => _card = specOf(id));
     }
     if (_locked != null && t - _lockedAt > 2.6) {
       setState(() => _locked = null);
     }
-    if (_speaker != null && t - _spokeAt > 2.4) {
+    if (_tale != null && t - _taleAt > 5) setState(() => _tale = null);
+    if (_speaker != null && t > _hushAt) {
       setState(() => _speaker = null);
     }
     // 웹에서는 첫 순간 화면 크기가 0이라 아직 연못이 없을 수 있다.
     if (_bakedFor == null) return;
+    // 도감을 보다 돌아왔다면 그사이의 사건은 놓친 것이다.
+    if (t - _lastTime > 3 && _moment.incident != null) _dropIncident();
     final sliding = _slide(t - _lastTime);
     final middle = (_moment.camera / _scene.w + .5).floor().clamp(0, _pages - 1);
     if (_scene.pages[middle].zone != _zone) {
       setState(() => _zone = _scene.pages[middle].zone);
     }
+    _runIncident(t,
+        still: !sliding && _splashed && _card == null && _opened == null);
+    if (_lastTime.floor() != t.floor()) {
+      widget.sound.crickets(_backdrop!.palette.night > .5);
+    }
     _lastTime = t;
     // 날아오거나 연못을 미는 동안만 매끄럽게.
     final frame = (t * _framesPerSecond).floor();
-    if (!_splashed || sliding || frame != _lastFrame) {
+    if (!_splashed ||
+        sliding ||
+        _moment.incident != null ||
+        frame != _lastFrame) {
       _lastFrame = frame;
       _frame.value++;
     }
@@ -195,6 +303,8 @@ class _PondScreenState extends State<PondScreen>
     if (key == _bakedFor) return;
     _bakedFor = key;
     _scene = Scene(size, ratio);
+    // 자리가 바뀌었으니 벌어지던 사건은 접는다.
+    if (_moment.incident != null) _dropIncident();
     // 처음 켜면 가장 최근에 온 개구리 앞에서 시작한다.
     if (_page < 0) _page = _scene.pageOf(pond.residents.last.id);
     _page = _page.clamp(0, _pages - 1);
@@ -226,27 +336,25 @@ class _PondScreenState extends State<PondScreen>
     }
     // 앞에 있는 개구리부터 살핀다.
     final front = [..._moment.residents]..sort(
-        (a, b) => _scene.spotOf(b).dy.compareTo(_scene.spotOf(a).dy));
+        (a, b) => _placeOf(b).dy.compareTo(_placeOf(a).dy));
     for (final id in front) {
       if (id == _moment.arriving && !_splashed) continue;
-      final off = at - _scene.spotOf(id) + const Offset(0, 11);
+      final off = at - _placeOf(id) + const Offset(0, 11);
       if (off.dx.abs() < 18 && off.dy.abs() < 15) {
-        _moment.tappedAt[id] = _moment.t;
-        setState(() {
-          final spec = specOf(id);
-          final n = _said[id] ?? 0;
-          _said[id] = n + 1;
-          _speaker = spec;
-          _words = spec.talk[n % spec.talk.length];
-          _spokeAt = _moment.t;
-        });
+        final talk = specOf(id).talk;
+        final n = _said[id] ?? 0;
+        _said[id] = n + 1;
+        _say(id, talk[n % talk.length]);
         return;
       }
     }
     if (at.dy > _scene.shore + 3 && at.dy < _scene.h * .9) {
       _moment.ripples.add((at, _moment.t));
+      widget.sound.plop();
     }
   }
+
+  Offset _placeOf(FrogId id) => _moment.placeOf(id, _scene);
 
   /// 새로 열린 존으로 구경 간다.
   void _enterOpened() {
@@ -277,6 +385,8 @@ class _PondScreenState extends State<PondScreen>
     if (guest == null) return;
     final openNow = Rarity.values.where(pond.isOpen).length;
     if (openNow > openBefore) _opened = Rarity.values[openNow - 1];
+    if (_moment.incident != null) _dropIncident();
+    widget.sound.chime();
     _arrivedAt = _moment.t;
     _moment
       ..arriving = guest.id
@@ -302,7 +412,10 @@ class _PondScreenState extends State<PondScreen>
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTapUp: _onTap,
-              onHorizontalDragStart: (_) => _dragging = true,
+              onHorizontalDragStart: (_) => setState(() {
+                _dragging = true;
+                _speaker = null;
+              }),
               onHorizontalDragUpdate: _onDrag,
               onHorizontalDragEnd: _onDragEnd,
               onHorizontalDragCancel: () => _dragging = false,
@@ -350,19 +463,32 @@ class _PondScreenState extends State<PondScreen>
           Positioned(
             left: 14 + pad.left,
             bottom: 14 + pad.bottom,
-            child: PixelPanel(
-              onTap: _openBook,
-              padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
-              child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                PixelIcon.book,
-                SizedBox(width: 9),
-                Text('도감',
-                    style: TextStyle(
-                        color: inkColor,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800)),
-              ]),
-            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              PixelPanel(
+                onTap: _openBook,
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  PixelIcon.book,
+                  const SizedBox(width: 9),
+                  const Text('도감',
+                      style: TextStyle(
+                          color: inkColor,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800)),
+                  if (_freshTale) const FreshDot(),
+                ]),
+              ),
+              const SizedBox(width: 7),
+              Semantics(
+                button: true,
+                label: '설정',
+                child: PixelPanel(
+                  onTap: () => showSettings(context, widget.settings),
+                  padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
+                  child: PixelIcon.gear,
+                ),
+              ),
+            ]),
           ),
           if (_card == null && !(_opened != null && _splashed))
             Positioned(
@@ -376,6 +502,18 @@ class _PondScreenState extends State<PondScreen>
                     isOpen: pond.isOpen,
                     onSelect: _pickZone,
                   ),
+                  if (_locked == null && _tale != null)
+                    PixelPanel(
+                      onTap: _openBook,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 9),
+                      child: Text(keepWords('목격담에 적었어요: ${_tale!.title}'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              color: inkColor,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700)),
+                    ),
                   if (_locked != null)
                     PixelPanel(
                       padding: const EdgeInsets.symmetric(
@@ -421,10 +559,10 @@ class _PondScreenState extends State<PondScreen>
     );
   }
 
-  Widget _bubble(FrogSpec spec) {
+  Widget _bubble(FrogId id) {
     const width = 220.0;
-    final at = _scene.toScreen(_scene.spotOf(spec.id) -
-        Offset(_moment.camera, spec.id == FrogId.kid ? 24 : 36));
+    final at = _scene.toScreen(_placeOf(id) -
+        Offset(_moment.camera, id == FrogId.kid ? 24 : 36));
     final screen = _scene.w * _scene.cell;
     return Positioned(
       left: (at.dx - width / 2).clamp(6.0, math.max(6.0, screen - width - 6)),
@@ -448,10 +586,14 @@ class _PondScreenState extends State<PondScreen>
   }
 
   Future<void> _openBook() async {
-    setState(() => _card = null);
+    final fresh = _freshTale;
+    setState(() {
+      _card = null;
+      _freshTale = false;
+    });
     await Navigator.of(context).push(PageRouteBuilder<void>(
       transitionDuration: const Duration(milliseconds: 220),
-      pageBuilder: (_, _, _) => BookScreen(pond: pond, zone: _zone),
+      pageBuilder: (_, _, _) => BookScreen(pond: pond, zone: _zone, fresh: fresh),
       transitionsBuilder: (_, a, _, child) =>
           FadeTransition(opacity: a, child: child),
     ));

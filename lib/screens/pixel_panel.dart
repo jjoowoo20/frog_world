@@ -118,6 +118,17 @@ class PixelIcon extends StatelessWidget {
     '...#...',
   ], {});
 
+  static const gear = PixelIcon('gear', [
+    '...##...',
+    '.#.##.#.',
+    '..####..',
+    '###..###',
+    '###..###',
+    '..####..',
+    '.#.##.#.',
+    '...##...',
+  ], {});
+
   static const lock = PixelIcon('lock', [
     '..###..',
     '.#...#.',
@@ -165,4 +176,20 @@ class _IconPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_IconPainter old) => old.icon.name != icon.name;
+}
+
+/// 새로 적힌 목격담이 있다는 작은 표시.
+class FreshDot extends StatelessWidget {
+  const FreshDot({super.key});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: '새 목격담',
+        child: Container(
+          width: 8,
+          height: 8,
+          margin: const EdgeInsets.only(left: 7),
+          color: const Color(0xFFE0695A),
+        ),
+      );
 }

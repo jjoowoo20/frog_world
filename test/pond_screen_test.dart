@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frog_world/art/scene.dart';
 import 'package:frog_world/game/frog_catalog.dart';
+import 'package:frog_world/game/incidents.dart';
 import 'package:frog_world/game/pond_controller.dart';
 import 'package:frog_world/main.dart';
 import 'package:frog_world/screens/pixel_panel.dart';
@@ -187,6 +188,83 @@ void main() {
     await tester.tap(find.text('전설'));
     await settle();
     expect(find.text('전설 존은 아직 잠겨 있어요'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('사건을 끝까지 보면 목격담에 적히고, 떠나면 놓친다', (tester) async {
+    tester.view
+      ..physicalSize = const Size(390, 844)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var now = DateTime(2026, 1, 1, 12);
+    final pond = PondController(store: _Memory(), clock: () => now);
+    await pond.load();
+    // 졸린 개구리와 연잎 개구리까지만: 벌어질 수 있는 사건은 하나뿐이다.
+    while (pond.residents.length < 3) {
+      now = now.add(const Duration(hours: 1));
+      pond.tick();
+      pond.welcome();
+    }
+    Future<void> run(double seconds) async {
+      for (var i = 0; i < seconds * 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    final only = incidentOf(IncidentId.leafBlanket);
+    expect(incidents.where(pond.canHappen), [only]);
+    await tester.pumpWidget(FrogWorldApp(pond: pond, fixedHour: 12));
+    // 첫 사건은 25~45초 뒤에 벌어진다.
+    var waited = 0.0;
+    while (find.text(keepWords(only.beats.first.text)).evaluate().isEmpty) {
+      await run(.5);
+      expect(waited += .5, lessThan(60));
+    }
+
+    // 도중에 옆 연못으로 가 버리면 못 본 것이다.
+    await tester.tap(find.bySemanticsLabel('다음 연못'));
+    await run(20);
+    expect(pond.witnessed, 0);
+    await tester.tap(find.bySemanticsLabel('이전 연못'));
+
+    // 다시 벌어질 때는 끝까지 본다.
+    waited = 0;
+    while (find.textContaining('목격담에').evaluate().isEmpty &&
+        find.textContaining(keepWords('목격담에 적었어요:')).evaluate().isEmpty) {
+      await run(.5);
+      expect(waited += .5, lessThan(300));
+    }
+    expect(pond.witnessedAt(only.id), isNotNull);
+
+    await tester.tap(find.text('도감'));
+    await run(1);
+    await tester.tap(find.text('목격담'));
+    await run(1);
+    expect(find.text('목격담  1 / 16'), findsOneWidget);
+    expect(find.text(only.title), findsOneWidget);
+    expect(find.text('벌레 쟁탈전'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('설정에서 소리와 화면 켜 두기를 끈다', (tester) async {
+    tester.view
+      ..physicalSize = const Size(320, 568)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final pond = PondController(store: _Memory());
+    await pond.load();
+    final app = FrogWorldApp(pond: pond, fixedHour: 23);
+    await tester.pumpWidget(app);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.bySemanticsLabel('설정'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('소리'));
+    await tester.tap(find.text('화면 켜 두기'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect((app.settings.sound, app.settings.awake), (false, false));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

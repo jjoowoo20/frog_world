@@ -5,9 +5,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 
 import '../game/frog_catalog.dart';
+import '../game/incidents.dart';
 import 'backdrop.dart';
 import 'dots.dart';
 import 'frog_actor.dart';
+import 'incident_painter.dart';
 import 'palette.dart';
 import 'scene.dart';
 import 'scenery.dart';
@@ -31,6 +33,54 @@ class PondMoment {
 
   /// 화면 왼쪽 끝이 연못의 몇 번째 칸인지.
   double camera = 0;
+
+  /// 벌어지고 있는 사건과 시작된 뒤 지난 시간.
+  Incident? incident;
+  double incidentAge = 0;
+
+  /// 제자리를 떠나 놀러 온 개구리가 멈추는 곳.
+  Map<FrogId, Offset> visits = const {};
+
+  void begin(Incident i, Scene scene) {
+    final page = scene.pageOf(i.host);
+    final spots = <FrogId, Offset>{};
+    for (final id in i.cast.skip(1)) {
+      if (i.onTop) {
+        spots[id] = scene.spotOf(i.host) - const Offset(0, 17);
+      } else if (scene.pageOf(id) != page) {
+        spots[id] = scene.visitSpot(i.host, [...spots.values]);
+      }
+    }
+    incident = i;
+    incidentAge = 0;
+    visits = spots;
+  }
+
+  void finish() {
+    incident = null;
+    visits = const {};
+  }
+
+  /// 지금 서 있는 곳(발밑). 오가는 중이면 그 사이 어디쯤.
+  Offset placeOf(FrogId id, Scene scene) {
+    final to = visits[id], i = incident;
+    if (to == null || i == null) return scene.spotOf(id);
+    final k = math.min(smooth(0, Incident.enter, incidentAge),
+        smooth(0, Incident.leave, i.length - incidentAge));
+    final page = scene.pageOf(i.host);
+    if (i.onTop) {
+      // 같은 연못이면 제자리에서, 아니면 가장자리에서 폴짝.
+      final from = scene.pageOf(id) == page
+          ? scene.spotOf(id)
+          : Offset(page * scene.w - 24, to.dy + 20);
+      return Offset.lerp(from, to, k)! -
+          Offset(0, math.sin(k * math.pi) * 26);
+    }
+    final left = to.dx - page * scene.w < scene.w / 2;
+    final edge = Offset(
+        left ? page * scene.w - 32.0 : (page + 1) * scene.w + 32.0, to.dy);
+    return Offset.lerp(edge, to, k)!;
+  }
 
   /// 열린 존까지의 페이지 수.
   int openPages = 1;
@@ -208,29 +258,57 @@ class PondPainter extends CustomPainter {
   }
 
   void _frogs(Canvas c, double t, double camera) {
+    final m = moment;
+    bool seen(Offset at) =>
+        at.dx > camera - 45 && at.dx < camera + scene.w + 45;
+    // 빈자리가 먼저, 그다음 앉은 개구리와 놀러 온 개구리를 멀리서부터.
     final near = [
       for (final id in FrogId.values)
-        if (scene.spotOf(id).dx > camera - 45 &&
-            scene.spotOf(id).dx < camera + scene.w + 45)
-          id,
-    ]..sort((a, b) => scene.spotOf(a).dy.compareTo(scene.spotOf(b).dy));
+        if (seen(scene.spotOf(id)) || m.visits.containsKey(id)) id,
+    ]..sort((a, b) {
+        double depth(FrogId id) =>
+            m.placeOf(id, scene).dy +
+            (m.incident?.onTop == true && m.visits.containsKey(id) ? 18 : 0);
+        return depth(a).compareTo(depth(b));
+      });
     for (final id in near) {
-      final at = scene.spotOf(id);
-      final here = moment.residents.contains(id);
-      final since = moment.arriving == id
-          ? moment.arrivalAge - PondMoment.flight
-          : 1e9;
+      if (m.visits.containsKey(id) && seen(scene.spotOf(id))) {
+        final home = scene.spotOf(id);
+        paintSeat(c, id, home.dx, home.dy);
+      }
+    }
+    for (final id in near) {
+      final at = m.placeOf(id, scene);
+      final visiting = m.visits.containsKey(id);
+      final here = m.residents.contains(id);
+      final since =
+          m.arriving == id ? m.arrivalAge - PondMoment.flight : 1e9;
       final sink = since > 0 && since < .3 ? 1 : 0;
       final still = const {Seat.stone, Seat.throne, Seat.ice}
           .contains(specOf(id).seat);
-      final bob = !still && math.sin(t * .8 + id.index * 2) > .8 ? 1 : 0;
-      paintSeat(c, id, at.dx, at.dy + sink + bob);
+      final bob = m.incident?.onTop != true &&
+              (visiting || !still) &&
+              math.sin(t * .8 + id.index * 2) > .8
+          ? 1
+          : 0;
+      if (!visiting) {
+        paintSeat(c, id, at.dx, at.dy + sink + bob);
+      } else if (!m.incident!.onTop && !isSoaking(id)) {
+        paintPad(c, at.dx, at.dy - 2 + bob, 21, 7);
+      }
       if (!here || since < 0) continue;
       c.save();
-      c.translate(at.dx, at.dy + sink + bob);
+      c.translate(at.dx.roundToDouble(), at.dy.roundToDouble() + sink + bob);
       paintFrog(c, id, t + id.index * 3.1,
-          tapped: t - (moment.tappedAt[id] ?? -1e9), night: palette.night);
+          tapped: m.incident?.onTop == true && id == m.incident!.host
+              ? 1e9
+              : t - (m.tappedAt[id] ?? -1e9),
+          night: palette.night,
+          playingStone: m.incident?.onTop == true && id == m.incident!.host);
       c.restore();
+    }
+    if (m.incident case final i?) {
+      paintIncident(c, i.id, m.incidentAge, (id) => m.placeOf(id, scene));
     }
   }
 

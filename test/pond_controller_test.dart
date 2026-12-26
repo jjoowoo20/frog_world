@@ -1,6 +1,11 @@
+import 'dart:ui';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frog_world/art/scenery.dart';
+import 'package:frog_world/art/scene.dart';
 import 'package:frog_world/game/frog_catalog.dart';
+import 'package:frog_world/game/incidents.dart';
+import 'package:frog_world/game/settings.dart';
 import 'package:frog_world/game/pond_controller.dart';
 
 class MemoryStore implements PondStore {
@@ -98,6 +103,69 @@ void main() {
       pond.welcome();
     }
     expect(Rarity.values.every(pond.isOpen), isTrue);
+  });
+
+  test('사건 목록이 앞뒤가 맞는다', () {
+    expect([for (final i in incidents) i.id], IncidentId.values);
+    for (final i in incidents) {
+      expect(i.cast.toSet().length, i.cast.length);
+      expect(i.cast.length, greaterThan(1));
+      final times = [for (final b in i.beats) b.at];
+      expect(times, [...times]..sort());
+      expect(times.first, greaterThanOrEqualTo(Incident.enter));
+      expect(times.last, lessThan(i.length - Incident.leave));
+      for (final b in i.beats) {
+        expect(i.cast, contains(b.who));
+      }
+    }
+  });
+
+  test('놀러 온 개구리는 화면 안에서 남의 자리와 겹치지 않는다', () {
+    for (final size in const [Size(390, 844), Size(320, 568), Size(1280, 720), Size(820, 1180)]) {
+      final scene = Scene(size, 1);
+      for (final i in incidents.where((i) => !i.onTop)) {
+        final page = scene.pageOf(i.host);
+        final taken = <Offset>[];
+        for (final id in i.cast.skip(1)) {
+          if (scene.pageOf(id) == page) continue;
+          final at = scene.visitSpot(i.host, taken);
+          expect(at.dx - page * scene.w, inInclusiveRange(20, scene.w - 20));
+          for (final other in scene.pages[page].frogs) {
+            final d = at - scene.spotOf(other);
+            expect(d.dx.abs() >= 26 || d.dy.abs() >= 15, isTrue,
+                reason: '$size ${i.id} $other $d');
+          }
+          taken.add(at);
+        }
+      }
+    }
+  });
+
+  test('목격담은 처음 본 것만 적히고 저장된다', () async {
+    final a = open();
+    await a.load();
+    expect(a.canHappen(incidentOf(IncidentId.flyDuel)), isFalse);
+    expect(a.witness(IncidentId.leafBlanket), isTrue);
+    expect(a.witness(IncidentId.leafBlanket), isFalse);
+    final b = open();
+    await b.load();
+    expect(b.witnessedAt(IncidentId.leafBlanket), now);
+    // 목격담이 없던 시절의 저장도 그대로 읽힌다.
+    store.data = '{"met":{"tree":0,"sleepy":0},"waited":1000,"seen":0}';
+    final c = open();
+    await c.load();
+    expect(c.residents.length, 2);
+    expect(c.witnessed, 0);
+  });
+
+  test('설정이 저장된다', () async {
+    final a = Settings(store);
+    await a.load();
+    expect((a.sound, a.awake), (true, true));
+    a.sound = false;
+    final b = Settings(store);
+    await b.load();
+    expect((b.sound, b.awake), (false, true));
   });
 
   test('안 눌러도 도망가지 않고, 기다린 시간이 다음으로 넘어가지 않는다', () async {

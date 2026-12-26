@@ -8,18 +8,22 @@ import '../art/scenery.dart';
 import '../game/frog_catalog.dart';
 import '../game/pond_controller.dart';
 import 'pixel_panel.dart';
+import 'tales_screen.dart';
 import 'zone_tabs.dart';
 
 /// 도감. 옆으로 밀면 희귀도가 바뀌고, 위아래로 밀면 더 보인다.
 /// 만난 개구리는 움직이고, 아직이면 그림자와 힌트만 보인다.
 class BookScreen extends StatefulWidget {
   const BookScreen(
-      {super.key, required this.pond, this.zone = Rarity.common});
+      {super.key, required this.pond, this.zone = Rarity.common, this.fresh = false});
 
   final PondController pond;
 
   /// 처음 펼칠 희귀도.
   final Rarity zone;
+
+  /// 아직 안 읽은 목격담이 있는지.
+  final bool fresh;
 
   @override
   State<BookScreen> createState() => _BookScreenState();
@@ -32,6 +36,7 @@ class _BookScreenState extends State<BookScreen>
   late final Ticker _ticker;
   late final _pages = PageController(initialPage: widget.zone.index);
   late Rarity _zone = widget.zone;
+  late bool _fresh = widget.fresh;
 
   @override
   void initState() {
@@ -157,18 +162,32 @@ class _BookScreenState extends State<BookScreen>
             icon: PixelIcon.back,
           ),
           const SizedBox(width: 4),
-          const Expanded(
-            child: Text('개구리 도감',
+          Expanded(
+            child: Text(
+                '도감  ${widget.pond.residents.length} / ${frogCatalog.length}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
+                style: const TextStyle(
                     color: inkColor,
                     fontSize: 22,
                     fontWeight: FontWeight.w800)),
           ),
-          Text('${widget.pond.residents.length} / ${frogCatalog.length}마리',
-              style: const TextStyle(
-                  color: inkColor, fontSize: 14, fontWeight: FontWeight.w600)),
+          PixelPanel(
+            onTap: () {
+              setState(() => _fresh = false);
+              Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => TalesScreen(pond: widget.pond)));
+            },
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              const Text('목격담',
+                  style: TextStyle(
+                      color: inkColor,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w800)),
+              if (_fresh) const FreshDot(),
+            ]),
+          ),
         ]),
       );
 
