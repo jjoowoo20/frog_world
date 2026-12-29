@@ -287,23 +287,6 @@ void paintSnackFly(Canvas c, Offset at, double t) {
   }, ox: 7, oy: 6).draw(c, at.dx, at.dy);
 }
 
-/// "+1"과 반짝임. [k] 0..1.
-void paintCatch(Canvas c, Offset at, double k) {
-  Sprite.art('plusone', const [
-    '......ww',
-    '.w...www',
-    'www...ww',
-    '.w....ww',
-    '......ww',
-  ], const {'w': 0xFFFFFF}).draw(c, at.dx - 4, at.dy - 4 - k * 14,
-      alpha: k > .7 ? .5 : 1);
-  for (var i = 0; i < 8; i++) {
-    final a = i * math.pi / 4;
-    box(c, at.dx + math.cos(a) * (4 + k * 10), at.dy + math.sin(a) * (4 + k * 8),
-        1, 1, 0xFFF1B8, 1 - k);
-  }
-}
-
 /// 먹이를 받은 개구리의 하트. [k] 0..1, [grew]는 하트가 새로 찬 때.
 void paintHearts(Canvas c, Offset at, double k, bool grew) {
   for (var i = 0; i < (grew ? 5 : 2); i++) {

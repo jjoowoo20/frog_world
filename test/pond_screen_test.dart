@@ -12,13 +12,7 @@ import 'package:frog_world/main.dart';
 import 'package:frog_world/screens/pixel_panel.dart';
 import 'package:frog_world/screens/zone_tabs.dart';
 
-class _Memory implements PondStore {
-  String? data;
-  @override
-  Future<String?> read() async => data;
-  @override
-  Future<void> write(String d) async => data = d;
-}
+import 'helpers.dart';
 
 void main() {
   for (final size in const [Size(390, 844), Size(1280, 720), Size(320, 568)]) {
@@ -28,7 +22,7 @@ void main() {
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       var now = DateTime(2026, 1, 1, 12);
-      final pond = PondController(store: _Memory(), clock: () => now);
+      final pond = PondController(store: MemoryStore(), clock: () => now);
       await pond.load();
       await tester.pumpWidget(FrogWorldApp(pond: pond, fixedHour: 12));
       await tester.pump();
@@ -46,7 +40,13 @@ void main() {
       await run(.3);
       expect(pond.residents.length, 1);
 
-      now = now.add(const Duration(minutes: 5));
+      now = now.add(const Duration(days: 1));
+      await run(1.2);
+      await tester.tapAt(bush);
+      await tester.pump();
+      expect(pond.invited, isTrue);
+      expect(find.textContaining(keepWords('초대장을')), findsOneWidget);
+      now = now.add(const Duration(seconds: 9));
       await run(1.2);
       await tester.tapAt(bush);
       expect(pond.hasMet(FrogId.sleepy), isTrue);
@@ -73,7 +73,7 @@ void main() {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     var now = DateTime(2026, 1, 1, 12);
-    final pond = PondController(store: _Memory(), clock: () => now);
+    final pond = PondController(store: MemoryStore(), clock: () => now);
     await pond.load();
     await tester.pumpWidget(FrogWorldApp(pond: pond, fixedHour: 12));
     Future<void> settle() async {
@@ -111,18 +111,18 @@ void main() {
 
     // 열두 번째 손님이 오면 희귀 존이 열린다.
     Future<void> skipTo(int count) async {
-      while (pond.residents.length < count) {
-        now = now.add(const Duration(hours: 3));
-        pond.tick();
-        pond.welcome();
-      }
-      now = now.add(const Duration(hours: 3));
+      bringUntil(pond, count, (d) => now = now.add(d));
       await settle();
     }
 
     await skipTo(11);
-    await tester
-        .tapAt(scene.toScreen(scene.bushOf(0) - const Offset(0, 20)));
+    final bush = scene.toScreen(scene.bushOf(0) - const Offset(0, 20));
+    now = now.add(const Duration(days: 9));
+    await settle();
+    await tester.tapAt(bush);
+    now = now.add(const Duration(seconds: 9));
+    await settle();
+    await tester.tapAt(bush);
     await settle();
     await tester.tap(find.text('물방울 개구리가 놀러 왔어요'));
     await tester.pump(const Duration(milliseconds: 400));
@@ -158,7 +158,7 @@ void main() {
       ..physicalSize = const Size(390, 844)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final pond = PondController(store: _Memory());
+    final pond = PondController(store: MemoryStore());
     await pond.load();
     await tester.pumpWidget(FrogWorldApp(pond: pond, fixedHour: 12));
     Future<void> settle() async {
@@ -200,14 +200,10 @@ void main() {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     var now = DateTime(2026, 1, 1, 12);
-    final pond = PondController(store: _Memory(), clock: () => now);
+    final pond = PondController(store: MemoryStore(), clock: () => now);
     await pond.load();
     // 졸린 개구리와 연잎 개구리까지만: 벌어질 수 있는 사건은 하나뿐이다.
-    while (pond.residents.length < 3) {
-      now = now.add(const Duration(hours: 1));
-      pond.tick();
-      pond.welcome();
-    }
+    bringUntil(pond, 3, (d) => now = now.add(d));
     Future<void> run(double seconds) async {
       for (var i = 0; i < seconds * 10; i++) {
         await tester.pump(const Duration(milliseconds: 100));
@@ -255,7 +251,7 @@ void main() {
       ..physicalSize = const Size(320, 568)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final pond = PondController(store: _Memory());
+    final pond = PondController(store: MemoryStore());
     await pond.load();
     final app = FrogWorldApp(pond: pond, fixedHour: 23);
     await tester.pumpWidget(app);
@@ -280,13 +276,9 @@ void main() {
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       now = DateTime(2026, 1, 1, 12);
-      pond = PondController(store: _Memory(), clock: () => now);
+      pond = PondController(store: MemoryStore(), clock: () => now);
       await pond.load();
-      while (pond.residents.length < frogs) {
-        now = now.add(const Duration(hours: 3));
-        pond.tick();
-        pond.welcome();
-      }
+      bringUntil(pond, frogs, (d) => now = now.add(d));
       for (var i = 0; i < tales; i++) {
         pond.witness(IncidentId.values[i]);
       }
@@ -373,22 +365,73 @@ void main() {
     });
   });
 
+  testWidgets('물방울이 맺히면 눌러서 모으고, 고요해지면 알려 준다', (tester) async {
+    const size = Size(390, 844);
+    tester.view
+      ..physicalSize = size
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var now = DateTime(2026, 1, 1, 12);
+    final pond = PondController(store: MemoryStore(), clock: () => now);
+    await pond.load();
+    await tester.pumpWidget(FrogWorldApp(pond: pond, fixedHour: 12));
+    // 화면의 시계와 연못의 시계를 함께 돌린다.
+    Future<void> watch(int seconds) async {
+      for (var i = 0; i < seconds; i++) {
+        now = now.add(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+      }
+    }
+
+    await watch(9);
+    expect(find.textContaining(keepWords('맺혔어요!')), findsOneWidget);
+    final scene = Scene(size, 1);
+    final drop =
+        scene.toScreen(scene.spotOf(FrogId.tree) - const Offset(0, 35));
+    expect(pond.drops, 0);
+    await tester.tapAt(drop);
+    await tester.pump();
+    expect(pond.drops, 1);
+    await tester.tapAt(drop);
+    expect(pond.drops, 1, reason: '한 번 모은 물방울은 사라진다');
+
+    await tester.tapAt(scene.toScreen(scene.bushOf(0) - const Offset(0, 20)));
+    await tester.pump();
+    expect(find.textContaining(keepWords('개만 더!')), findsOneWidget);
+
+    await watch(9 * 60);
+    expect(pond.calm, 0);
+    // 다른 알림과 겹칠 수 있으니, 고요해졌다는 표시가 뜰 때까지 본다.
+    var waited = 0;
+    while (find
+            .textContaining(keepWords('잔잔한 연못이 됐어요'))
+            .evaluate()
+            .isEmpty &&
+        find.bySemanticsLabel('고요함 1단계').evaluate().isEmpty) {
+      await watch(1);
+      expect(++waited, lessThan(80));
+    }
+    expect(pond.calm, 1);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('화면 크기가 늦게 정해져도 시간이 멈추지 않는다', (tester) async {
     tester.view
       ..physicalSize = Size.zero
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     var now = DateTime(2026, 1, 1, 12);
-    final pond = PondController(store: _Memory(), clock: () => now);
+    final pond = PondController(store: MemoryStore(), clock: () => now);
     await pond.load();
     await tester.pumpWidget(FrogWorldApp(pond: pond, fixedHour: 12));
     await tester.pump(const Duration(milliseconds: 300));
     expect(tester.takeException(), isNull);
     tester.view.physicalSize = const Size(390, 844);
     await tester.pump(const Duration(milliseconds: 100));
-    now = now.add(const Duration(minutes: 5));
+    now = now.add(const Duration(days: 1));
     await tester.pump(const Duration(seconds: 1));
-    expect(pond.someoneWaiting, isTrue);
+    expect(pond.canInvite, isTrue);
     await tester.pumpWidget(const SizedBox());
   });
 }

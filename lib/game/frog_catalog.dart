@@ -375,10 +375,6 @@ const frogCatalog = <FrogSpec>[
   ),
 ];
 
-/// 앞 개구리를 맞이한 뒤 이 개구리가 오기까지 걸리는 시간.
-/// 첫 해금 5분에서 시작해 한 마리마다 5분씩 길어진다. (5, 10, 15, …)
-Duration waitFor(FrogId id) => Duration(minutes: 5 * id.index);
-
 /// 이넘 순서와 도감 순서는 같다 (테스트로 지킨다).
 FrogSpec specOf(FrogId id) => frogCatalog[id.index];
 

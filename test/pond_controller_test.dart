@@ -1,9 +1,9 @@
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frog_world/art/scenery.dart';
 import 'package:frog_world/art/scene.dart';
 import 'package:frog_world/game/decor.dart';
+import 'package:frog_world/game/economy.dart';
 import 'package:frog_world/game/friendship.dart';
 import 'package:frog_world/game/frog_catalog.dart';
 import 'package:frog_world/game/incidents.dart';
@@ -11,18 +11,22 @@ import 'package:frog_world/game/settings.dart';
 import 'package:frog_world/game/weather.dart';
 import 'package:frog_world/game/pond_controller.dart';
 
-class MemoryStore implements PondStore {
-  String? data;
-  @override
-  Future<String?> read() async => data;
-  @override
-  Future<void> write(String d) async => data = d;
-}
+import 'helpers.dart';
 
 void main() {
   late DateTime now;
   late MemoryStore store;
   PondController open() => PondController(store: store, clock: () => now);
+
+  void pass(Duration d) => now = now.add(d);
+
+  /// 1초씩 똑딱이며 [d] 동안 켜 둔다.
+  void watch(PondController pond, Duration d) {
+    for (var i = 0; i < d.inSeconds; i++) {
+      pass(const Duration(seconds: 1));
+      pond.tick();
+    }
+  }
 
   setUp(() {
     now = DateTime(2026, 1, 1, 12);
@@ -36,21 +40,108 @@ void main() {
     expect(pond.someoneWaiting, isFalse);
   });
 
-  test('시간이 차기 전엔 못 맞이하고, 차면 정해진 순서로 온다', () async {
+  test('물방울이 모여야 초대할 수 있고, 조금 뒤 정해진 순서로 온다', () async {
     final pond = open();
     await pond.load();
-    for (final f in frogCatalog.skip(1)) {
-      now = now.add(waitFor(f.id) - const Duration(seconds: 1));
-      pond.tick();
-      expect(pond.welcome(), isNull);
-      now = now.add(const Duration(seconds: 1));
-      pond.tick();
-      expect(pond.welcome()?.id, f.id);
+    expect(pond.cost, 5);
+    watch(pond, const Duration(minutes: 4, seconds: 58));
+    expect(pond.canInvite, isFalse);
+    expect(pond.invite(), isFalse);
+    watch(pond, const Duration(seconds: 3));
+    expect(pond.invite(), isTrue);
+    expect(pond.drops, 0);
+    expect(pond.invite(), isFalse, reason: '한 번에 한 장만');
+    expect(pond.welcome(), isNull, reason: '아직 오는 중');
+    watch(pond, const Duration(seconds: 8));
+    expect(pond.welcome()?.id, FrogId.sleepy);
+
+    for (final f in frogCatalog.skip(2)) {
+      expect(bringOne(pond, pass)?.id, f.id);
     }
     expect(pond.next, isNull);
-    now = now.add(const Duration(days: 1));
-    pond.tick();
-    expect(pond.welcome(), isNull);
+    expect((pond.cost, pond.untilInvite, pond.approach), (null, null, 0));
+    expect(bringOne(pond, pass), isNull);
+  });
+
+  test('오래 켜 둘수록 고요해져서 물방울이 빨리 모인다', () async {
+    final pond = open();
+    await pond.load();
+    bringUntil(pond, 12, pass);
+    final gained = <int>[];
+    for (final at in const [0, 10, 30, 60]) {
+      watch(pond, Duration(minutes: at) - pond.open);
+      expect(pond.calm, gained.length);
+      final before = pond.drops;
+      watch(pond, const Duration(minutes: 5));
+      gained.add(pond.drops - before);
+    }
+    expect(gained, [60, 78, 96, 120]);
+
+    // 잠깐 다녀오면 이어지고, 오래 비우면 처음부터.
+    pond.leave();
+    pass(const Duration(minutes: 2));
+    pond.comeBack();
+    expect(pond.calm, 3);
+    pond.leave();
+    pass(const Duration(minutes: 4));
+    pond.comeBack();
+    expect(pond.calm, 0);
+  });
+
+  test('꺼 둔 동안은 조금씩, 초대 한 번 값까지만 모인다', () async {
+    final a = open();
+    await a.load();
+    bringUntil(a, 12, pass);
+    a.takeAwayGain();
+    final from = a.drops;
+    a.leave();
+    pass(const Duration(hours: 1));
+    a.comeBack();
+    // 12마리 × 60분 × 0.2
+    expect(a.drops - from, 144);
+    expect(a.takeAwayGain(), 144);
+    expect(a.takeAwayGain(), 0);
+    await a.save();
+    pass(const Duration(days: 90));
+    final b = open();
+    await b.load();
+    expect(b.drops, b.cost);
+    expect(b.invite(), isTrue);
+    expect(b.drops, 0);
+  });
+
+  test('놀아 주면 물방울을 더 번다', () async {
+    final pond = open();
+    await pond.load();
+    bringUntil(pond, 12, pass);
+    int gain(void Function() act) {
+      final before = pond.drops;
+      act();
+      return pond.drops - before;
+    }
+
+    expect(pond.income, 12);
+    expect(gain(pond.popBubble), 5);
+    expect(gain(() => pond.witness(IncidentId.flyDuel)), 96);
+    expect(gain(() => pond.witness(IncidentId.flyDuel)), 24);
+    expect(gain(() => expect(pond.greetPasser(Passer.deer), isTrue)), 60);
+    expect(pond.greetPasser(Passer.deer), isFalse);
+    pond.catchSnack();
+    expect(gain(() => pond.feed(FrogId.tree)), 6);
+    // 하트 하나, 소품 하나만큼 더 번다.
+    expect(pond.rateOf(FrogId.tree), closeTo(1 + heartBonus, 1e-9));
+    pond.place(DecorId.hammock, (zone: Rarity.common, x: .4, y: .7));
+    expect(pond.rateOf(FrogId.sleepy), closeTo(1 + decorBonus, 1e-9));
+  });
+
+  test('물방울이 없던 때의 저장은 기다린 만큼 물방울로 바뀐다', () async {
+    // 세 번째 개구리(10분)를 5분 기다린 상태
+    final at = now.millisecondsSinceEpoch;
+    store.data = '{"met":{"tree":$at,"sleepy":$at},"waited":300000,"seen":$at}';
+    final pond = open();
+    await pond.load();
+    expect(pond.next!.id, FrogId.lotus);
+    expect(pond.drops, pond.cost! ~/ 2);
   });
 
   test('서른 종이 이넘과 같은 순서로 빠짐없이 있다', () {
@@ -65,32 +156,6 @@ void main() {
     expect(ranks, [...ranks]..sort());
   });
 
-  test('대기 시간은 5분씩 길어진다', () {
-    expect(
-      [for (final f in frogCatalog) waitFor(f.id).inMinutes],
-      [for (var i = 0; i < 30; i++) i * 5],
-    );
-  });
-
-  test('남은 시간이 줄어들고, 다 오면 0, 모두 만나면 없다', () async {
-    final pond = open();
-    await pond.load();
-    expect(clockText(pond.remaining!), '5:00');
-    now = now.add(const Duration(seconds: 53));
-    pond.tick();
-    expect(clockText(pond.remaining!), '4:07');
-    now = now.add(const Duration(hours: 1));
-    pond.tick();
-    expect(pond.remaining, Duration.zero);
-    expect(clockText(const Duration(minutes: 145)), '2:25:00');
-    while (pond.next != null) {
-      pond.welcome();
-      now = now.add(const Duration(hours: 3));
-      pond.tick();
-    }
-    expect(pond.remaining, isNull);
-  });
-
   test('한 존을 다 모아야 다음 존이 열린다', () async {
     final pond = open();
     await pond.load();
@@ -101,9 +166,7 @@ void main() {
       for (final z in opened.take(opened.length - 1)) {
         expect(pond.metIn(z), frogsIn(z).length);
       }
-      now = now.add(const Duration(hours: 3));
-      pond.tick();
-      pond.welcome();
+      bringOne(pond, pass);
     }
     expect(Rarity.values.every(pond.isOpen), isTrue);
   });
@@ -159,22 +222,6 @@ void main() {
     await c.load();
     expect(c.residents.length, 2);
     expect(c.witnessed, 0);
-  });
-
-  test('새 목격담은 다음 손님을 5분 앞당기지만, 넘치지는 않는다', () async {
-    final pond = open();
-    await pond.load();
-    now = now.add(const Duration(minutes: 5));
-    pond.tick();
-    pond.welcome();
-    expect(pond.remaining, const Duration(minutes: 10));
-    pond.witness(IncidentId.wish);
-    expect(pond.remaining, const Duration(minutes: 5));
-    pond.witness(IncidentId.wish);
-    expect(pond.remaining, const Duration(minutes: 5));
-    pond.witness(IncidentId.leak);
-    pond.witness(IncidentId.duet);
-    expect(pond.remaining, Duration.zero);
   });
 
   test('소품, 날벌레, 별명이 저장된다', () async {
@@ -253,39 +300,27 @@ void main() {
     expect((b.sound, b.awake), (false, true));
   });
 
-  test('안 눌러도 도망가지 않고, 기다린 시간이 다음으로 넘어가지 않는다', () async {
-    final pond = open();
-    await pond.load();
-    now = now.add(const Duration(hours: 5));
-    pond.tick();
-    expect(pond.welcome()?.id, FrogId.sleepy);
-    pond.tick();
-    expect(pond.approach, 0);
-  });
-
-  test('오래 껐다 켜도 한 마리만 와 있다', () async {
-    await open().load();
-    now = now.add(const Duration(days: 3));
-    final pond = open();
-    await pond.load();
-    expect(pond.residents.length, 1);
-    expect(pond.welcome()?.id, FrogId.sleepy);
-    expect(pond.welcome(), isNull);
-  });
-
-  test('만난 개구리와 기다린 시간이 저장된다', () async {
+  test('초대장과 물방울이 저장되고, 온 손님은 도망가지 않는다', () async {
     final a = open();
     await a.load();
-    now = now.add(const Duration(minutes: 5));
+    pass(const Duration(days: 1));
     a.tick();
-    a.welcome();
-    now = now.add(const Duration(minutes: 5));
-    a.tick();
+    a.popBubble();
+    expect(a.invite(), isTrue);
     await a.save();
+    pass(const Duration(days: 3));
     final b = open();
     await b.load();
-    expect(b.hasMet(FrogId.sleepy), isTrue);
-    expect(b.approach, closeTo(.5, .001));
+    expect(b.residents.length, 1);
+    expect(b.someoneWaiting, isTrue);
+    expect(b.welcome()?.id, FrogId.sleepy);
+    expect(b.welcome(), isNull);
+    b.greetPasser(Passer.heron);
+    final c = open();
+    await c.load();
+    expect(c.hasMet(FrogId.sleepy), isTrue);
+    expect(c.drops, b.drops);
+    expect(c.sawPasser(Passer.heron), isNotNull);
   });
 
   test('시계를 뒤로 돌려도, 저장이 깨져도 멈추지 않는다', () async {
@@ -294,9 +329,8 @@ void main() {
     now = now.subtract(const Duration(days: 1));
     a.tick();
     expect(a.approach, 0);
-    now = now.add(const Duration(minutes: 5));
-    a.tick();
-    expect(a.someoneWaiting, isTrue);
+    watch(a, const Duration(minutes: 5, seconds: 1));
+    expect(a.canInvite, isTrue);
     store.data = '{깨짐';
     final b = open();
     await b.load();

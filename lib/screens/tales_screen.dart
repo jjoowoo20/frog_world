@@ -2,8 +2,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../art/calm_art.dart';
 import '../art/frog_actor.dart';
+import '../art/scene.dart';
 import '../game/decor.dart';
+import '../game/economy.dart';
 import '../game/frog_catalog.dart';
 import '../game/incidents.dart';
 import '../game/pond_controller.dart';
@@ -52,12 +55,64 @@ class TalesScreen extends StatelessWidget {
                       padding: const EdgeInsets.only(bottom: 12),
                       child: _tale(context, i),
                     ),
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(12, 14, 12, 12),
+                    child: Text('고요할 때 지나간 손님',
+                        style: TextStyle(
+                            color: inkColor,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800)),
+                  ),
+                  for (final p in Passer.values)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _passer(context, p),
+                    ),
                 ],
               ),
             ),
           ),
         ),
       );
+
+  Widget _passer(BuildContext context, Passer p) {
+    final at = pond.sawPasser(p);
+    return PixelPanel(
+      color: at != null ? paperColor : const Color(0xFFC3E3E2),
+      padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
+      child: Row(children: [
+        SizedBox(
+          width: 84,
+          height: 62,
+          child: CustomPaint(
+              painter: _PasserIcon(
+                  p, at != null, MediaQuery.devicePixelRatioOf(context))),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(at != null ? p.title : '아직 못 본 손님',
+                  style: const TextStyle(
+                      color: inkColor,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              Text(
+                  keepWords(at != null
+                      ? '${p.tale} (${at.month}월 ${at.day}일)'
+                      : '한 시간 넘게 켜 둔 아주 고요한 연못에만 온대요'),
+                  style: TextStyle(
+                      color: inkColor.withValues(alpha: .85),
+                      fontSize: 13.5,
+                      height: 1.4)),
+            ],
+          ),
+        ),
+      ]),
+    );
+  }
 
   Widget _tale(BuildContext context, Incident i) {
     final at = pond.witnessedAt(i.id);
@@ -160,4 +215,42 @@ class _Cast extends CustomPainter {
 
   @override
   bool shouldRepaint(_Cast old) => true;
+}
+
+class _PasserIcon extends CustomPainter {
+  const _PasserIcon(this.p, this.seen, this.ratio);
+
+  final Passer p;
+  final bool seen;
+  final double ratio;
+
+  @override
+  void paint(Canvas c, Size size) {
+    final cell = math.max(1, (1.5 * ratio).round()) / ratio;
+    c.save();
+    c.clipRect(Offset.zero & size);
+    c.scale(cell);
+    if (!seen) {
+      c.saveLayer(
+          null,
+          Paint()
+            ..colorFilter =
+                const ColorFilter.mode(Color(0xFF4A7F8C), BlendMode.srcIn));
+    }
+    // 손님이 연못에서 서는 자리를 그림 가운데로 끌어온다.
+    final scene = Scene(const Size(390, 844), 1);
+    final (x, y) = switch (p) {
+      Passer.deer => (scene.w * .33 - 28, scene.shore - 36.0),
+      Passer.heron => (scene.w * .72 - 26, scene.shore - 19.0),
+      Passer.dragon => (4.0, scene.h * .63 - 20),
+    };
+    c.translate(-x.roundToDouble(), -y.roundToDouble());
+    paintPasser(c, p, scene, p == Passer.dragon ? 7.4 : 10,
+        under: p == Passer.dragon);
+    if (!seen) c.restore();
+    c.restore();
+  }
+
+  @override
+  bool shouldRepaint(_PasserIcon old) => old.seen != seen;
 }

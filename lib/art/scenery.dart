@@ -129,11 +129,11 @@ const bushW = 56, bushH = 36;
 
 /// 손님이 찾아오는 풀숲. 밑동 가운데가 원점.
 ///
-/// 가까워질수록 잦게 부스럭거리고, 다 오면 [guest]가 고개를 내민다.
+/// 물방울이 찰수록 잦게 부스럭거리고, 손님이 닿으면 [guest]가 고개를 내민다.
 void paintBush(Canvas c, Offset at, double t,
     {required double approach,
     FrogId? guest,
-    Duration? remaining,
+    Tally? tally,
     double burst = 1e9}) {
   final ready = guest != null;
   final gap = ready ? 2.2 : lerp(9, 3.4, approach);
@@ -182,7 +182,7 @@ void paintBush(Canvas c, Offset at, double t,
     d.outline(ink);
   }, ox: bushW ~/ 2, oy: bushH).draw(c, at.dx + shake, at.dy);
 
-  if (remaining != null && !ready) _sign(c, at, remaining);
+  if (tally != null && !ready) _sign(c, at, t, tally);
 
   // 밑동을 덮는 풀
   Sprite.of('bushfoot', bushW + 8, 9, (d) {
@@ -204,13 +204,16 @@ void paintBush(Canvas c, Offset at, double t,
   }
 }
 
-/// "4:07" 또는 "1:04:07".
-String clockText(Duration d) {
-  final s = (d.inMilliseconds / 1000).ceil();
-  String two(int n) => n.toString().padLeft(2, '0');
-  return s >= 3600
-      ? '${s ~/ 3600}:${two(s ~/ 60 % 60)}:${two(s % 60)}'
-      : '${s ~/ 60}:${two(s % 60)}';
+/// 팻말에 적힐 것: 모은 물방울과 드는 물방울, 초대장을 보냈는지.
+class Tally {
+  const Tally(this.have, this.cost, {this.invited = false});
+
+  final int have, cost;
+  final bool invited;
+  bool get enough => have >= cost;
+
+  /// 다 찼을 때는 넘치는 만큼을 적지 않는다.
+  String get text => '${math.min(have, cost)}/$cost';
 }
 
 const _digits = [
@@ -220,13 +223,42 @@ const _digits = [
   '###|#.#|###|..#|###',
 ];
 
-/// 풀숲에 꽂힌 나무 팻말. 남은 시간이 늘 적혀 있다.
-void _sign(Canvas c, Offset at, Duration remaining) {
-  final text = clockText(remaining);
-  final wide = [for (final ch in text.split('')) ch == ':' ? 2 : 4]
-          .reduce((a, b) => a + b) -
-      1;
-  final w = wide + 8;
+int _widthOf(String text) =>
+    text.length * 4 - 1;
+
+/// 도트 숫자. [text]는 숫자와 '/', '+'.
+void drawNumber(Canvas c, String text, int x, int y, int color) {
+  for (final ch in text.split('')) {
+    final art = switch (ch) {
+      '/' => const ['..k', '..k', '.k.', 'k..', 'k..'],
+      '+' => const ['...', '.k.', 'kkk', '.k.', '...'],
+      _ => _digits[int.parse(ch)].replaceAll('#', 'k').split('|'),
+    };
+    Sprite.art(('digit', ch, color), art, {'k': color}).draw(c, x, y);
+    x += 4;
+  }
+}
+
+/// "+3"이 떠오르며 반짝인다. [k] 0..1.
+void paintGain(Canvas c, Offset at, double k, int amount) {
+  final text = '+$amount';
+  final x = at.dx.round() - _widthOf(text) ~/ 2;
+  final y = (at.dy - 6 - k * 13).round();
+  for (final (dx, dy) in const [(1, 0), (-1, 0), (0, 1), (0, -1)]) {
+    drawNumber(c, text, x + dx, y + dy, ink);
+  }
+  drawNumber(c, text, x, y, 0xFFFFFF);
+  for (var i = 0; i < 8; i++) {
+    final a = i * math.pi / 4;
+    box(c, at.dx + math.cos(a) * (4 + k * 10), at.dy + math.sin(a) * (4 + k * 8),
+        1, 1, 0xDDF6FF, 1 - k);
+  }
+}
+
+/// 풀숲에 꽂힌 나무 팻말. 모은 물방울이 늘 적혀 있고, 다 차면 초대장이 놓인다.
+void _sign(Canvas c, Offset at, double t, Tally tally) {
+  final letter = tally.enough || tally.invited;
+  final w = letter ? 27 : _widthOf(tally.text) + 17;
   final x0 = at.dx.round() - w ~/ 2;
   final y0 = at.dy.round() - 21;
   Sprite.of(('sign', w), w, 20, (d) {
@@ -237,21 +269,32 @@ void _sign(Canvas c, Offset at, Duration remaining) {
     d.box(1, 1, w - 2, 11, 0xD9A66A);
     d.box(1, 1, w - 2, 1, 0xF0C98F);
     d.box(1, 10, w - 2, 2, 0xB98455);
-    d.set(2, 3, 0x8C5C42);
-    d.set(w - 3, 3, 0x8C5C42);
   }).draw(c, x0, y0);
-  var x = x0 + 4;
-  for (final ch in text.split('')) {
-    if (ch == ':') {
-      box(c, x, y0 + 5, 1, 1, ink);
-      box(c, x, y0 + 7, 1, 1, ink);
-      x += 2;
-    } else {
-      Sprite.art(('digit', ch), _digits[int.parse(ch)].split('|'), const {})
-          .draw(c, x, y0 + 4);
-      x += 4;
+  if (tally.invited) {
+    // 손님이 오는 중
+    for (var i = 0; i < 3; i++) {
+      final up = (t * 4).floor() % 3 == i ? 1 : 0;
+      box(c, x0 + 8 + i * 4, y0 + 6 - up, 2, 2, ink);
     }
+    return;
   }
+  if (letter) {
+    final up = t % 1 < .5 ? 1 : 0;
+    Sprite.art('letter', const [
+      '#############',
+      '#ww#######ww#',
+      '#wwww###wwww#',
+      '#wwwwrrrwwww#',
+      '#wwwwrrrwwww#',
+      '#wwwwwwwwwww#',
+      '#############',
+    ], const {'w': 0xFFF9EC, 'r': 0xE0695A})
+        .draw(c, x0 + 7, y0 + 3 - up);
+    return;
+  }
+  Sprite.art('tinydrop', const ['..#..', '.#a#.', '#waa#', '#aaa#', '.###.'],
+      const {'a': 0x8FD6F2, 'w': 0xFFFFFF}).draw(c, x0 + 4, y0 + 4);
+  drawNumber(c, tally.text, x0 + 12, y0 + 4, ink);
 }
 
 // ── 그 밖의 풍경 ──────────────────────────────────────

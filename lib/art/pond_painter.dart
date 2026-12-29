@@ -5,10 +5,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 
 import '../game/decor.dart';
+import '../game/economy.dart';
 import '../game/frog_catalog.dart';
 import '../game/incidents.dart';
 import '../game/weather.dart';
 import 'backdrop.dart';
+import 'calm_art.dart';
 import 'decor_art.dart';
 import 'dots.dart';
 import 'frog_actor.dart';
@@ -21,7 +23,7 @@ import 'scenery.dart';
 class PondMoment {
   double t = 0;
   double approach = 0;
-  Duration? remaining;
+  Tally? tally;
   FrogId? guest;
   FrogId? arriving;
 
@@ -57,8 +59,31 @@ class PondMoment {
             math.sin(t * 5) * 3);
   }
 
-  /// 날벌레를 잡은 곳(화면 칸)과 시각.
-  (Offset, double)? caught;
+  /// 번 물방울이나 잡은 날벌레를 띄우는 곳(화면 칸), 시각, 양.
+  final List<(Offset, double, int)> gains = [];
+
+  /// 머리 위에 물방울이 맺힌 개구리와 맺힌 때.
+  final Map<FrogId, double> bubbles = {};
+  static const bubbleTime = 30.0;
+
+  /// 고요함의 단계와, 그에 따라 서서히 짙어지는 0..1.
+  int calm = 0;
+  double hush = 0;
+
+  /// 지나가는 손님과 온 때.
+  (Passer, double)? passer;
+
+  /// 물방울이 맺히는 곳(물방울의 아래 끝).
+  Offset bubbleAt(FrogId id, Scene scene) =>
+      standOf(id, scene) - Offset(0, id == FrogId.kid ? 14 : 27);
+
+  /// 소품을 쓰고 있으면 그 위, 아니면 앉은 자리.
+  Offset standOf(FrogId id, Scene scene) {
+    final at = placeOf(id, scene);
+    if (visits.containsKey(id) || !scene.hasMoved(id)) return at;
+    final d = decorCatalog.firstWhere((d) => d.regular == id).id;
+    return at + perchOn(d, t, stuck: incident?.onTop == true);
+  }
 
   /// 먹이를 받은 개구리, 시각, 하트가 새로 찼는지.
   (FrogId, double, bool)? fed;
@@ -208,31 +233,51 @@ class PondPainter extends CustomPainter {
       paintKoi(c, s, t + p * 37);
       c.restore();
     }
+    if (m.passer case (final p, final born)) {
+      c.save();
+      c.translate(camera, 0);
+      paintPasser(c, p, s, t - born, under: true);
+      c.restore();
+    }
     _ripples(c, t);
     for (var p = first; p <= last; p++) {
       _floaters(c, t, p);
     }
+    if (m.passer case (final p, final born)) {
+      c.save();
+      c.translate(camera, 0);
+      paintPasser(c, p, s, t - born, under: false);
+      c.restore();
+    }
     _crowd(c, t, camera);
+    for (final MapEntry(key: id, value: born) in m.bubbles.entries) {
+      final age = t - born;
+      // 사라지기 직전에는 깜빡인다.
+      if (age > PondMoment.bubbleTime - 4 && (t * 5).floor().isEven) continue;
+      paintBubble(c, m.bubbleAt(id, s), age, t);
+    }
     _ghost(c, t);
     for (var p = first; p <= last; p++) {
       paintReeds(c, p * s.w + 2, s.h * .955, t);
       paintBush(c, s.bushOf(p), t,
           approach: m.approach,
           guest: m.guest,
-          remaining: m.remaining,
+          tally: m.tally,
           burst: p == m.arrivalPage ? m.arrivalAge : 1e9);
     }
     _flyer(c);
     c.restore();
     paintWillow(c, s, t);
     if (tinted) c.restore();
+    paintMist(c, s, t, m.hush);
     _motes(c, t, camera);
+    _falling(c, t,
+        s.pages[((camera + s.w / 2) / s.w).floor().clamp(0, pages - 1)].zone);
     _weather(c, t);
     if (m.flyAt(s) case final at?) paintSnackFly(c, at, t);
-    if (m.caught case (final at, final then) when t - then < .9) {
-      paintCatch(c, at, (t - then) / .9);
+    for (final (at, then, n) in m.gains) {
+      if (t - then < .9) paintGain(c, at, (t - then) / .9, n);
     }
-    _falling(c, t, s.pages[((camera + s.w / 2) / s.w).floor().clamp(0, pages - 1)].zone);
     c.restore();
   }
 
@@ -361,7 +406,8 @@ class PondPainter extends CustomPainter {
                   : t - (m.tappedAt[id] ?? -1e9),
               night: palette.night,
               playingStone: quiet,
-              still: decor != null);
+              still: decor != null,
+              drowsy: m.calm >= 2 && m.incident == null);
           c.restore();
           if (m.fed case (final who, final then, final grew)
               when who == id && t - then < 1.8) {
@@ -494,7 +540,7 @@ class PondPainter extends CustomPainter {
       final y = scene.h * (.36 + hash(i + 950) * .56) +
           math.sin(t * .37 + i * 5) * 9;
       final beat = .5 + .5 * math.sin(t * 1.1 + i * 1.9);
-      if (palette.night > .5) {
+      if (palette.night > .5 || moment.calm >= 2) {
         if (beat < .3) continue;
         box(c, x - 2, y - 1, 5, 3, 0xDFFF7E, beat * .22);
         box(c, x - 1, y - 2, 3, 5, 0xDFFF7E, beat * .22);

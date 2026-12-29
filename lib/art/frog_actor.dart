@@ -16,12 +16,14 @@ bool isSoaking(FrogId id) =>
 /// [night]는 0 낮, 1 밤.
 void paintFrog(Canvas c, FrogId id, double t,
     {double tapped = 1e9, double night = 0, bool playingStone = false,
-    bool still = false}) {
+    bool still = false,
+    bool drowsy = false}) {
   c.save();
   c.translate(-widthOf(id) / 2, -frogH.toDouble());
   final a = _Act(c, id, t, tapped, night)
     ..playingStone = playingStone
-    ..still = still;
+    ..still = still
+    ..drowsy = drowsy;
   switch (id) {
     case FrogId.tree:
       a.tree();
@@ -173,6 +175,9 @@ class _Act {
   /// 소품이 대신 움직여 주니 제자리에 있는 중.
   bool still = false;
 
+  /// 연못이 고요해서 꾸벅꾸벅 조는 중.
+  bool drowsy = false;
+
   /// 몸 가운데 칸.
   final int mid;
 
@@ -190,6 +195,7 @@ class _Act {
 
   /// 흔한 눈: 가끔 두리번거리고 깜빡인다.
   Eyes get idleEyes {
+    if (drowsy && t * .045 % 1 < .55) return Eyes.asleep;
     if (blinking) return Eyes.blink;
     return switch ((t * .35 + id.index * .4).floor() % 5) {
       1 => Eyes.left,

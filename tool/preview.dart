@@ -9,7 +9,9 @@ import 'package:frog_world/art/frog_actor.dart';
 import 'package:frog_world/art/palette.dart';
 import 'package:frog_world/art/pond_painter.dart';
 import 'package:frog_world/art/scene.dart';
+import 'package:frog_world/art/scenery.dart';
 import 'package:frog_world/game/decor.dart';
+import 'package:frog_world/game/economy.dart';
 import 'package:frog_world/game/frog_catalog.dart';
 import 'package:frog_world/game/incidents.dart';
 import 'package:frog_world/game/weather.dart';
@@ -53,7 +55,8 @@ void main() {
           12,
           all(21)
             ..approach = .6
-            ..remaining = const Duration(minutes: 4, seconds: 7));
+            ..tally = const Tally(32, 80)
+            ..bubbles.addAll({FrogId.tree: 18, FrogId.lotus: 15}));
       await _pond('sunset', phone, 18.4, all(8));
       await _pond('night', phone, 23, all(14));
       await _pond('wide', const Size(1600, 900), 12, all(5));
@@ -113,9 +116,22 @@ void main() {
         ..weather = Weather.rain
         ..flyBorn = 2
         ..flySeed = 3
-        ..caught = (const Offset(60, 120), 8.6)
+        ..gains.add((const Offset(60, 120), 8.6, 12))
+        ..tally = const Tally(80, 80)
         ..fed = (FrogId.tree, 8.2, true));
       await _pond('snow', phone, 20, all(9)..weather = Weather.snow);
+      // 고요함의 끝: 지나가는 손님
+      for (final p in Passer.values) {
+        await _pond(
+            'calm_${p.name}',
+            phone,
+            p == Passer.deer ? 7.2 : p == Passer.heron ? 18.2 : 23,
+            all(60)
+              ..calm = 3
+              ..hush = 1
+              ..tally = const Tally(14210, 20300)
+              ..passer = (p, 60 - (p == Passer.dragon ? 15 : 10)));
+      }
       // 사건마다 가장 볼만한 순간
       const peak = {
         IncidentId.flyDuel: 5.0, IncidentId.leafBlanket: 7.0,

@@ -169,6 +169,24 @@ class PixelIcon extends StatelessWidget {
     '..###..',
   ], {'w': 0xBFD6E2});
 
+  static const calm = PixelIcon('calm', [
+    '....#....',
+    '.#.#f#.#.',
+    '#f#fwf#f#',
+    '#ff#f#ff#',
+    '.#ffyff#.',
+    '..#####..',
+  ], {'f': 0xFFB7CB, 'w': 0xFFE3EA, 'y': 0xF7DD85});
+
+  static const notCalm = PixelIcon('notcalm', [
+    '....#....',
+    '.#.#f#.#.',
+    '#f#fff#f#',
+    '#ff#f#ff#',
+    '.#fffff#.',
+    '..#####..',
+  ], {'f': 0xCFE0DF});
+
   static const lock = PixelIcon('lock', [
     '..###..',
     '.#...#.',

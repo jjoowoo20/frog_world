@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import 'decor.dart';
+import 'economy.dart';
 import 'friendship.dart';
 import 'frog_catalog.dart';
 import 'incidents.dart';
@@ -14,10 +15,10 @@ abstract interface class PondStore {
   Future<void> write(String data);
 }
 
-/// 누가 연못에 와 있고, 다음 손님이 얼마나 가까이 왔는지를 관리한다.
+/// 누가 연못에 와 있고, 물방울이 얼마나 모였고, 누구를 초대했는지를 관리한다.
 ///
-/// 시간은 벽시계 기준으로 흐르고 "다음 한 마리" 몫까지만 쌓인다.
-/// 그래서 오래 꺼 두었다 켜도 정확히 한 마리만 기다리고 있다.
+/// 켜 둔 동안은 고요함만큼 불어나고, 꺼 둔 동안은 조금씩, 초대 한 번 값까지만
+/// 쌓인다. 그래서 오래 꺼 두었다 켜도 부를 수 있는 건 한 마리다.
 class PondController extends ChangeNotifier {
   PondController({
     required this.store,
@@ -43,10 +44,23 @@ class PondController extends ChangeNotifier {
   final Map<FrogId, String> _names = {};
   int _snacks = 0;
 
-  /// 새 목격담을 적으면 소문이 나서 다음 손님이 이만큼 일찍 온다.
-  static const rumor = Duration(minutes: 5);
   static const maxSnacks = 30, maxNameLength = 8;
-  Duration _waited = Duration.zero;
+
+  /// 초대장을 보내고 손님이 풀숲에 닿기까지.
+  static const _onTheWay = Duration(seconds: 8);
+
+  /// 틱 사이가 이보다 벌어지면 그동안은 안 보고 있던 것이다.
+  static const _glance = Duration(seconds: 10);
+
+  /// 이 안에 돌아오면 고요함이 이어진다.
+  static const _forgive = Duration(minutes: 3);
+
+  final Map<Passer, DateTime> _passers = {};
+  double _drops = 0;
+  DateTime? _invitedAt;
+  Duration _open = Duration.zero;
+  bool _away = false;
+  double _awayGain = 0;
   late DateTime _lastSeen = _clock();
   late DateTime _lastSaved = _lastSeen;
 
@@ -99,6 +113,7 @@ class PondController extends ChangeNotifier {
     final before = heartsOf(id);
     _snacks--;
     _fed[id] = fedTo(id) + 1;
+    _drops += income * feedMinutes;
     _changed();
     return heartsOf(id) > before;
   }
@@ -130,15 +145,11 @@ class PondController extends ChangeNotifier {
 
   /// 사건을 끝까지 지켜봤다. 처음 본 것이면 참.
   bool witness(IncidentId id) {
-    if (_tales.containsKey(id)) return false;
-    _tales[id] = _clock();
-    if (next case final n?) {
-      final wait = waitFor(n.id);
-      final sooner = _waited + rumor;
-      _waited = sooner > wait ? wait : sooner;
-    }
+    final first = !_tales.containsKey(id);
+    _drops += income * (first ? newTaleMinutes : oldTaleMinutes);
+    if (first) _tales[id] = _clock();
     _changed();
-    return true;
+    return first;
   }
 
   int metIn(Rarity zone) => frogsIn(zone).where((f) => hasMet(f.id)).length;
@@ -155,22 +166,96 @@ class PondController extends ChangeNotifier {
     return null;
   }
 
+  // ── 물방울과 고요함 ──
+
+  int get drops => _drops.floor();
+
+  /// 이 개구리가 1분에 만드는 물방울.
+  double rateOf(FrogId id) {
+    final base = dropsPerMinute[specOf(id).rarity]!;
+    final atWork = _decor.keys.any((d) => decorOf(d).regular == id);
+    return base * (1 + heartsOf(id) * heartBonus + (atWork ? decorBonus : 0));
+  }
+
+  /// 모두가 1분에 만드는 물방울. 고요함은 뺀 값.
+  double get income => _met.keys.fold(0, (sum, id) => sum + rateOf(id));
+
+  /// 다음 초대에 드는 물방울. 모두 만났다면 null.
+  int? get cost => next == null ? null : costOf(next!.id);
+
+  /// 이번에 켜 둔 시간과 고요함의 단계.
+  Duration get open => _open;
+  int get calm => calmStage(_open);
+
   /// 0..1. 가까울수록 풀숲이 더 흔들린다.
   double get approach {
-    final n = next;
-    if (n == null) return 0;
-    final wait = waitFor(n.id);
-    if (wait == Duration.zero) return 1;
-    return math.min(1, _waited.inMilliseconds / wait.inMilliseconds);
+    final c = cost;
+    if (c == null) return 0;
+    return invited ? 1 : math.min(1, _drops / c);
   }
 
-  /// 다음 개구리가 올 때까지 남은 실제 시간. 모두 만났다면 null.
-  Duration? get remaining {
-    final n = next;
-    return n == null ? null : (waitFor(n.id) - _waited) * (1 / speed);
+  /// 지금처럼 켜 두기만 하면 초대할 수 있기까지. 이미 되면 0.
+  Duration? get untilInvite {
+    final c = cost;
+    if (c == null) return null;
+    final perMinute = income * calms[calm].gain * speed;
+    return Duration(
+        seconds: math.max(0, ((c - _drops) / perMinute * 60).ceil()));
   }
 
-  bool get someoneWaiting => next != null && approach >= 1;
+  bool get invited => _invitedAt != null;
+  bool get canInvite => !invited && cost != null && _drops >= cost!;
+
+  /// 초대장을 보낸다. 물방울이 모자라면 거짓.
+  bool invite() {
+    if (!canInvite) return false;
+    _drops -= cost!;
+    _invitedAt = _clock();
+    _changed();
+    return true;
+  }
+
+  /// 눌러서 모은 물방울 하나. 번 양을 돌려준다.
+  int popBubble() {
+    final n = bubbleWorth(income);
+    _drops += n;
+    _changed();
+    return n;
+  }
+
+  DateTime? sawPasser(Passer p) => _passers[p];
+
+  /// 지나가는 손님을 끝까지 봤다. 처음이면 참.
+  bool greetPasser(Passer p) {
+    final first = !_passers.containsKey(p);
+    _passers.putIfAbsent(p, _clock);
+    _drops += income * passerMinutes;
+    _changed();
+    return first;
+  }
+
+  /// 화면을 떠났다. 돌아올 때까지는 꺼 둔 것으로 친다.
+  void leave() {
+    tick();
+    _away = true;
+    save();
+  }
+
+  void comeBack() {
+    tick();
+    _away = false;
+  }
+
+  /// 자리를 비운 사이 모인 물방울. 한 번 물으면 비워진다.
+  int takeAwayGain() {
+    final n = _awayGain.floor();
+    _awayGain = 0;
+    return n;
+  }
+
+  bool get someoneWaiting =>
+      _invitedAt != null &&
+      _clock().difference(_invitedAt!).abs() >= _onTheWay;
 
   Future<void> load() async {
     try {
@@ -185,11 +270,13 @@ class PondController extends ChangeNotifier {
       _fed.clear();
       _names.clear();
       _snacks = 0;
-      _waited = Duration.zero;
+      _passers.clear();
+      _drops = 0;
+      _invitedAt = null;
       _lastSeen = _clock();
     }
     _met.putIfAbsent(frogCatalog.first.id, _clock);
-    tick();
+    comeBack();
     await save();
   }
 
@@ -226,35 +313,65 @@ class PondController extends ChangeNotifier {
       if (names[f.name] case final String n) _names[f] = n;
     }
     _snacks = data['snacks'] as int? ?? 0;
-    _waited = Duration(milliseconds: data['waited'] as int);
+    final passers = data['passers'] as Map<String, dynamic>? ?? const {};
+    for (final p in Passer.values) {
+      if (passers[p.name] case final int at) {
+        _passers[p] = DateTime.fromMillisecondsSinceEpoch(at);
+      }
+    }
+    _drops = (data['drops'] as num?)?.toDouble() ?? _fromWaiting(data['waited']);
+    if (data['invited'] case final int at when next != null) {
+      _invitedAt = DateTime.fromMillisecondsSinceEpoch(at);
+    }
     _lastSeen = DateTime.fromMillisecondsSinceEpoch(data['seen'] as int);
+    // 켜기 전까지는 떠나 있던 셈이다.
+    _away = true;
+  }
+
+  /// 물방울이 생기기 전의 저장: 기다린 만큼을 초대 비용의 같은 비율로 바꾼다.
+  double _fromWaiting(Object? waited) {
+    final n = next;
+    if (n == null || waited is! int) return 0;
+    final wait = Duration(minutes: 5 * n.id.index).inMilliseconds;
+    return costOf(n.id) * math.min(1, waited / wait);
   }
 
   /// 마지막으로 본 뒤 흐른 시간을 반영한다. 자주 불러도 결과는 같다.
   void tick() {
     final now = _clock();
     final elapsed = now.difference(_lastSeen);
+    final before = _lastSeen;
     _lastSeen = now;
-    final n = next;
-    if (n != null && elapsed > Duration.zero) {
-      final wasWaiting = someoneWaiting;
-      final total = _waited + elapsed * speed;
-      final wait = waitFor(n.id);
-      _waited = total > wait ? wait : total;
-      if (someoneWaiting != wasWaiting) notifyListeners();
+    if (elapsed > Duration.zero) {
+      final minutes = elapsed.inMicroseconds / 6e7 * speed;
+      if (_away || elapsed > _glance) {
+        if (elapsed > _forgive) _open = Duration.zero;
+        final gain = income * awayShare * minutes;
+        final room = math.max(0.0, (cost ?? 0) - _drops);
+        _drops += math.min(gain, room);
+        _awayGain += math.min(gain, room);
+      } else if (cost != null) {
+        _drops += income * calms[calm].gain * minutes;
+        _open += elapsed * speed;
+      } else {
+        _open += elapsed * speed;
+      }
+    }
+    // 손님이 막 풀숲에 닿았으면 알린다.
+    if (_invitedAt case final at?
+        when someoneWaiting && before.difference(at).abs() < _onTheWay) {
+      notifyListeners();
     }
     if (now.difference(_lastSaved).abs() >= _saveEvery) save();
   }
 
-  /// 풀숲에서 기다리던 개구리를 맞이한다. 아무도 없으면 null.
+  /// 풀숲에 닿은 개구리를 맞이한다. 아무도 없으면 null.
   FrogSpec? welcome() {
-    if (!someoneWaiting) return null;
-    final guest = next!;
+    final guest = next;
+    if (!someoneWaiting || guest == null) return null;
     _met[guest.id] = _clock();
-    _waited = Duration.zero;
-    _lastSeen = _clock();
-    save();
-    notifyListeners();
+    _invitedAt = null;
+    _changed();
     return guest;
   }
 
@@ -278,7 +395,12 @@ class PondController extends ChangeNotifier {
         'fed': {for (final e in _fed.entries) e.key.name: e.value},
         'names': {for (final e in _names.entries) e.key.name: e.value},
         'snacks': _snacks,
-        'waited': _waited.inMilliseconds,
+        'passers': {
+          for (final e in _passers.entries)
+            e.key.name: e.value.millisecondsSinceEpoch,
+        },
+        'drops': _drops,
+        if (_invitedAt case final at?) 'invited': at.millisecondsSinceEpoch,
           'seen': _lastSeen.millisecondsSinceEpoch,
         }),
       );
