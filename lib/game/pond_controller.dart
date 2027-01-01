@@ -119,7 +119,7 @@ class PondController extends ChangeNotifier {
     final before = heartsOf(id);
     _snacks--;
     _fed[id] = fedTo(id) + 1;
-    _drops += income * feedMinutes;
+    _drops += math.min(income * feedMinutes, treat(feedMinutes));
     _changed();
     return heartsOf(id) > before;
   }
@@ -159,7 +159,7 @@ class PondController extends ChangeNotifier {
   /// 둘을 만나게 했다. 처음이면 번 물방울, 아니면 0.
   int introduce(FrogId a, FrogId b) {
     if (!_pairs.add(_pairKey(a, b))) return 0;
-    final n = math.max(1, (income * newPairMinutes).round());
+    final n = treat(newPairMinutes);
     _drops += n;
     _changed();
     return n;
@@ -171,7 +171,7 @@ class PondController extends ChangeNotifier {
   bool witness(IncidentId id, {bool byHand = false}) {
     final first = !_tales.containsKey(id);
     if (first || !byHand) {
-      _drops += income * (first ? newTaleMinutes : oldTaleMinutes);
+      _drops += treat(first ? newTaleMinutes : oldTaleMinutes);
     }
     if (first) _tales[id] = _clock();
     _changed();
@@ -205,6 +205,9 @@ class PondController extends ChangeNotifier {
 
   /// 모두가 1분에 만드는 물방울. 고요함은 뺀 값.
   double get income => _met.keys.fold(0, (sum, id) => sum + rateOf(id));
+
+  /// 놀아 주고 받는 물방울. [minutes]분 벌이를 넘지 않는다.
+  int treat(double minutes) => treatWorth(minutes, income, cost);
 
   /// 다음 개구리의 값. 모두 만났다면 null.
   int? get cost => next == null ? null : costOf(next!.id);
@@ -255,7 +258,7 @@ class PondController extends ChangeNotifier {
   bool greetPasser(Passer p) {
     final first = !_passers.containsKey(p);
     _passers.putIfAbsent(p, _clock);
-    _drops += income * passerMinutes;
+    _drops += treat(passerMinutes);
     _changed();
     return first;
   }
@@ -306,8 +309,7 @@ class PondController extends ChangeNotifier {
   ({bool first, int drops})? openGift(FrogId from) {
     if (!_gifts.remove(from)) return null;
     final first = !_treasures.containsKey(from);
-    final n = math.max(
-        1, (income * (first ? newGiftMinutes : oldGiftMinutes)).round());
+    final n = treat(first ? newGiftMinutes : oldGiftMinutes);
     _drops += n;
     _treasures.putIfAbsent(from, _clock);
     _changed();

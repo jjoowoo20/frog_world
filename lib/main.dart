@@ -1,3 +1,4 @@
+import 'dart:math' show Random;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -12,6 +13,7 @@ import 'screens/pond_screen.dart';
 
 /// 개발용 스위치. 예: flutter run --dart-define=SPEED=60 --dart-define=HOUR=21
 /// DEV=true로 만든 웹 빌드에서는 주소 뒤에 ?speed=60&hour=21 로도 바꿀 수 있다.
+/// ?save=이름 을 붙이면 따로 저장되는 새 연못이 열린다.
 /// ?event=40 을 붙이면 사건이 40배 자주, ?weather=rain 은 비, snow 는 눈.
 const _dev = bool.fromEnvironment('DEV');
 const _speed = String.fromEnvironment('SPEED');
@@ -23,7 +25,10 @@ Future<void> main() async {
   final speed = double.tryParse(query['speed'] ?? _speed) ?? 1;
   final hurry = double.tryParse(query['event'] ?? '') ?? 1;
   final pond = PondController(
-    store: PrefsStore(speed == 1 && hurry == 1 ? 'pond_v2' : 'pond_test'),
+    store: PrefsStore(switch (query['save']) {
+      final name? when name.isNotEmpty => 'pond_my_$name',
+      _ => speed == 1 && hurry == 1 ? 'pond_v2' : 'pond_test',
+    }),
     speed: speed,
   );
   await pond.load();
@@ -54,12 +59,20 @@ class FrogWorldApp extends StatelessWidget {
     this.fixedHour,
     this.weather,
     this.hurry = 1,
+    this.roam = true,
+    this.luck,
   }) : settings = settings ?? Settings();
 
   final PondController pond;
   final Settings settings;
   final PondSound sound;
   final double hurry;
+
+  /// 개구리가 스스로 돌아다니는지. 자리를 눌러 보는 테스트에서만 끈다.
+  final bool roam;
+
+  /// 테스트에서 우연을 고정한다.
+  final Random? luck;
   final Weather? weather;
   final double? fixedHour;
 
@@ -80,6 +93,8 @@ class FrogWorldApp extends StatelessWidget {
         sound: sound,
         fixedHour: fixedHour,
         hurry: hurry,
+        roam: roam,
+        luck: luck,
         weather: weather,
       ),
     );

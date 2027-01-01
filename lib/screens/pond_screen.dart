@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import '../art/calm_art.dart' show passerStay;
 import '../art/palette.dart';
 import '../art/pond_painter.dart';
+import '../art/roaming.dart';
 import '../art/scene.dart';
 import '../art/scenery.dart';
 import '../game/decor.dart';
@@ -38,7 +39,9 @@ class PondScreen extends StatefulWidget {
       this.sound = const PondSound(),
       this.fixedHour,
       this.weather,
-      this.hurry = 1});
+      this.hurry = 1,
+      this.roam = true,
+      this.luck});
 
   final PondController pond;
   final Settings settings;
@@ -49,6 +52,12 @@ class PondScreen extends StatefulWidget {
 
   /// 개발용: 사건이 몇 배 자주 벌어지는지.
   final double hurry;
+
+  /// 개구리가 스스로 돌아다니는지.
+  final bool roam;
+
+  /// 테스트에서 우연을 고정한다.
+  final math.Random? luck;
 
   /// 개발용: 하루 중 시각을 고정한다.
   final double? fixedHour;
@@ -95,7 +104,7 @@ class _PondScreenState extends State<PondScreen>
   FrogId? _speaker;
 
   /// 사건: 다음에 벌어질 때, 지금 것이 시작된 때, 다음 대사 차례.
-  final _luck = math.Random();
+  late final _luck = widget.luck ?? math.Random();
   late double _nextIncident = _after(25, 45);
   double _incidentAt = 0;
 
@@ -115,6 +124,8 @@ class _PondScreenState extends State<PondScreen>
   /// 아직 안 본 목격담과 새 소품이 있는지.
   bool _freshTale = false, _freshDecor = false;
 
+  late double _nextOuting = _moment.t + 1.5;
+  FrogId? _lastOut;
   late double _nextFly = _after(20, 40);
   late double _nextBubble = _after(4, 8);
   late double _nextPasser = _after(20, 40);
@@ -291,6 +302,108 @@ class _PondScreenState extends State<PondScreen>
     return true;
   }
 
+  // ── 나들이 ──
+
+  /// 보고 있는 연못에서 거의 언제나 누군가는 뛰거나 헤엄치고 있게 한다.
+  void _runOutings(double t) {
+    final m = _moment;
+    for (final o in [...m.outings.values]) {
+      if (o.isOver(t) ||
+          !m.residents.contains(o.id) ||
+          _scene.hasMoved(o.id) ||
+          m.visits.containsKey(o.id)) {
+        m.outings.remove(o.id);
+        if (o.isOver(t)) m.ripples.add((_scene.spotOf(o.id), t));
+        continue;
+      }
+      final now = o.poseAt(t).leg;
+      if (now != o.seen) {
+        for (var i = math.max(0, o.seen); i < now; i++) {
+          _splash(o, i, t);
+        }
+        o.seen = now;
+        // 물에서 연잎으로 뛰어오를 때도 물이 튄다.
+        if (now > 0 &&
+            o.legs[now].kind == Roam.leap &&
+            o.legs[now - 1].kind == Roam.swim) {
+          m.splashes.add((o.legs[now].from, t));
+        }
+      }
+      // 만나면 번갈아 개굴.
+      if (o.friend case final f? when o.legs[now].kind == Roam.float) {
+        final turn = ((t - o.born) / .95).floor();
+        final who = turn.isEven ? o.id : f;
+        if (t - (m.tappedAt[who] ?? -1e9) > 1.3) m.tappedAt[who] = t;
+      }
+    }
+    if (!widget.roam || t < _nextOuting) return;
+    if (!_splashed ||
+        m.held != null ||
+        m.ghost != null ||
+        m.incident != null ||
+        t >= _nextIncident) {
+      _nextOuting = t + 1;
+      return;
+    }
+    final here = [
+      for (final id in m.residents)
+        if (_scene.pageOf(id) == _page && !_scene.hasMoved(id)) id,
+    ];
+    final out = here.where(m.outings.containsKey).length;
+    final able = [
+      for (final id in here)
+        if (!m.outings.containsKey(id) &&
+            !staysHome(id) &&
+            m.outings.values.every((o) => o.friend != id) &&
+            _speaker != id)
+          id,
+    ];
+    // 방금 다녀온 개구리는 쉬게 한다.
+    if (able.length > 1) able.remove(_lastOut);
+    _nextOuting = t + (2 + _luck.nextDouble() * 3) * (pond.calm >= 2 ? 1.5 : 1);
+    if (able.isEmpty) return;
+    final id = able[_luck.nextInt(able.length)];
+    // 반쯤은 집에 남아 있어야 연못이 비어 보이지 않는다.
+    final full = out >= math.max(1, (here.length / 2).floor());
+    final taken = {for (final o in m.outings.values) ...o.perches};
+    final coming = pond.bought ? pond.next?.id : null;
+    final trip = full || _luck.nextDouble() < .2
+        ? null
+        : planOuting(_scene, id, t, _luck, friends: [
+            for (final f in here)
+              if (f != id && !m.outings.containsKey(f)) f,
+          ], empty: [
+            for (final f in _scene.pages[_page].frogs)
+              if ((!m.residents.contains(f) || _scene.hasMoved(f)) &&
+                  !taken.contains(f) &&
+                  f != coming &&
+                  const {Seat.pad, Seat.stone, Seat.stump}
+                      .contains(specOf(f).seat))
+                f,
+          ]);
+    m.outings[id] = trip ?? bounce(id, t, _scene.spotOf(id));
+    if (trip != null) _lastOut = id;
+  }
+
+  void _splash(Outing o, int leg, double t) {
+    final l = o.legs[leg];
+    if (l.kind != Roam.leap) return;
+    _moment.ripples.add((l.to, t));
+    if (l.intoWater) _moment.splashes.add((l.to, t));
+  }
+
+  /// 나들이 나간 개구리들을 집으로 부른다.
+  void _callHome({FrogId? except}) {
+    for (final o in [..._moment.outings.values]) {
+      if (o.id == except) continue;
+      final pose = o.poseAt(_moment.t);
+      // 이미 집으로 뛰는 중이면 그대로 둔다.
+      if (pose.kind == Roam.leap && pose.leg == o.legs.length - 1) continue;
+      _moment.outings[o.id] = hurryHome(
+          o.id, _moment.t, pose.ground, _scene.spotOf(o.id));
+    }
+  }
+
   // ── 집어서 옮기기 ──
 
   FrogId? _frogAt(Offset at) {
@@ -323,6 +436,8 @@ class _PondScreenState extends State<PondScreen>
     if (id == null) return;
     // 한창인 사건에서 빼내면 그 사건은 거기서 끝난다.
     if (_moment.incident?.cast.contains(id) ?? false) _dropIncident();
+    _moment.outings.remove(id);
+    _callHome();
     _finger = d.localPosition;
     _edgeSince = -1;
     HapticFeedback.mediumImpact();
@@ -337,6 +452,7 @@ class _PondScreenState extends State<PondScreen>
     var gap = double.infinity;
     for (final other in _moment.residents) {
       if (other == id || _scene.pageOf(other) != _page) continue;
+      if (_moment.outings.containsKey(other)) continue;
       if (_moment.visits.containsKey(other)) continue;
       if (other == _moment.arriving && !_splashed) continue;
       final d = _standOf(other) - at;
@@ -414,6 +530,7 @@ class _PondScreenState extends State<PondScreen>
   }
 
   void _stage(Incident i, FrogId brought, Offset at) {
+    i.cast.forEach(_moment.outings.remove);
     _moment.begin(i, _scene, page: _page, brought: brought, at: at);
     _incidentAt = _moment.t;
     _beat = 0;
@@ -427,7 +544,8 @@ class _PondScreenState extends State<PondScreen>
     _moment.bubbles.removeWhere((id, born) =>
         t - born > PondMoment.bubbleTime || _scene.pageOf(id) != _page);
     if (t < _nextBubble || _moment.ghost != null) return;
-    _nextBubble = _after(22, 36);
+    final gap = bubbleGap(pond.income);
+    _nextBubble = _after(22 * gap, 36 * gap);
     if (pond.cost == null) return;
     final dry = [
       for (final id in _moment.residents)
@@ -482,7 +600,7 @@ class _PondScreenState extends State<PondScreen>
       if (t - born < passerStay) return;
       _moment.passer = null;
       _nextPasser = _after(240, 420);
-      final n = (pond.income * passerMinutes).round();
+      final n = pond.treat(passerMinutes);
       if (pond.greetPasser(p)) {
         widget.sound.chime();
         _freshTale = true;
@@ -568,6 +686,7 @@ class _PondScreenState extends State<PondScreen>
         _scene.freeSpotOn(_page, moving: id) ??
         Offset((_page + .5) * _scene.w, _scene.h * .66);
     if (_moment.incident != null) _dropIncident();
+    _callHome();
     setState(() => _moment.ghost =
         (id: id, at: at, ok: _scene.canPlace(at, moving: id)));
   }
@@ -626,7 +745,13 @@ class _PondScreenState extends State<PondScreen>
         for (final i in here)
           if (pond.witnessedAt(i.id) == null) i,
       ];
-      final pool = fresh.isEmpty ? here : fresh;
+      final all = fresh.isEmpty ? here : fresh;
+      // 나들이 나간 개구리는 돌아올 때까지 기다린다.
+      final pool = [
+        for (final i in all)
+          if (!i.cast.any(_moment.outings.containsKey)) i,
+      ];
+      if (pool.isEmpty) return;
       _moment.begin(pool[_luck.nextInt(pool.length)], _scene);
       _incidentAt = t;
       _beat = 0;
@@ -647,8 +772,7 @@ class _PondScreenState extends State<PondScreen>
     _dropIncident();
     if (!i.isStory) return;
     final fresh = pond.witnessedAt(i.id) == null;
-    final n =
-        (pond.income * (fresh ? newTaleMinutes : oldTaleMinutes)).round();
+    final n = pond.treat(fresh ? newTaleMinutes : oldTaleMinutes);
     if (!pond.witness(i.id, byHand: _byHand)) {
       _tell(_byHand ? '이 둘은 만나면 꼭 이러네요' : '좋은 구경이었어요. 물방울 +$n');
     } else {
@@ -702,7 +826,8 @@ class _PondScreenState extends State<PondScreen>
       _readTally();
       _moment
         ..ripples.removeWhere((r) => t - r.$2 > 2)
-        ..gains.removeWhere((g) => t - g.$2 > 1);
+        ..gains.removeWhere((g) => t - g.$2 > 1)
+        ..splashes.removeWhere((g) => t - g.$2 > 1);
       // 안개는 서서히 짙어지고 서서히 걷힌다.
       final want = pond.calm / (calms.length - 1);
       _moment.hush += (want - _moment.hush).clamp(-.02, .012);
@@ -741,6 +866,7 @@ class _PondScreenState extends State<PondScreen>
             _moment.ghost == null);
     _runFly(t);
     _runHeld(t);
+    _runOutings(t);
     _runArrival(t);
     _runBubbles(t);
     _runPasser(t,
@@ -757,16 +883,23 @@ class _PondScreenState extends State<PondScreen>
     }
     _lastTime = t;
     // 날아오거나 연못을 미는 동안만 매끄럽게.
-    final frame = (t * _framesPerSecond).floor();
+    final poses = [for (final o in _moment.outings.values) o.poseAt(t).kind];
+    final leaping = poses.contains(Roam.leap);
+    final frame = (t *
+            (poses.contains(Roam.swim) ? _framesPerSecond * 2 : _framesPerSecond))
+        .floor();
     if (!_splashed ||
         sliding ||
         _moment.incident != null ||
         _moment.held != null ||
+        leaping ||
         _moment.passer != null ||
         _moment.gains.isNotEmpty ||
         frame != _lastFrame) {
       _lastFrame = frame;
       _frame.value++;
+      // 말풍선이 돌아다니는 개구리를 따라가게 한다.
+      if (_moment.outings.containsKey(_speaker)) setState(() {});
     }
   }
 
@@ -825,6 +958,7 @@ class _PondScreenState extends State<PondScreen>
     _bakedFor = key;
     _scene = Scene(size, ratio)..furnish(pond.decor, pond.hasMet);
     _moment.ghost = null;
+    _moment.outings.clear();
     // 자리가 바뀌었으니 벌어지던 사건은 접는다.
     if (_moment.incident != null) _dropIncident();
     // 처음 켜면 가장 최근에 온 개구리 앞에서 시작한다.
@@ -914,6 +1048,7 @@ class _PondScreenState extends State<PondScreen>
     final openNow = Rarity.values.where(pond.isOpen).length;
     if (openNow > openBefore) _opened = Rarity.values[openNow - 1];
     if (_moment.incident != null) _dropIncident();
+    _moment.outings.removeWhere((_, o) => o.perches.contains(guest.id));
     widget.sound.chime();
     _arrivedAt = _moment.t;
     _moment

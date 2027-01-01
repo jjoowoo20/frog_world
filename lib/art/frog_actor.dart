@@ -104,6 +104,41 @@ void paintFlyingFrog(Canvas c, FrogId id) {
   c.restore();
 }
 
+/// 물 위로 눈만 내놓고 헤엄치는 모습. 수면 가운데가 원점.
+void paintSwimmingFrog(Canvas c, FrogId id, double t,
+    {required int look, bool croak = false, bool resting = false}) {
+  final half = widthOf(id) ~/ 2;
+  final beat = resting ? 1.9 : .9;
+  final dip = t % beat < beat * .4 ? 1 : 0;
+  final blink = t % 3.3 < .18;
+  c.save();
+  c.clipRect(const Rect.fromLTRB(-34, -40, 34, 0));
+  if (id == FrogId.kid) {
+    kidSprite(blink: blink, jumping: false).draw(c, -8, -7 + dip);
+  } else {
+    c.translate(-half.toDouble(), -headH + 2.0 + dip);
+    final eyes = blink
+        ? Eyes.blink
+        : look < 0
+            ? Eyes.left
+            : look > 0
+                ? Eyes.right
+                : resting
+                    ? Eyes.happy
+                    : Eyes.dots;
+    headSprite(id, eyes).draw(c, 0, 0);
+    if (croak) prop('mouth', openMouth).draw(c, half - 3, 5);
+    paintHat(c, id, 0);
+  }
+  c.restore();
+  // 몸이 물에 잠긴 자리
+  final w = (id == FrogId.kid ? 8 : half) + 2 + dip;
+  box(c, -w, -1, w * 2, 1, 0xF2FFFB, .9);
+  box(c, -w + 3, 0, w * 2 - 6, 1, 0x3F7F92, .45);
+  box(c, -w - 3, 0, 3, 1, 0xF2FFFB, .6);
+  box(c, w, 0, 3, 1, 0xF2FFFB, .6);
+}
+
 /// 풀숲 위로 빼꼼 내민 머리.
 void paintPeekingHead(Canvas c, FrogId id, double t) {
   final blink = t % 3.1 < .2;

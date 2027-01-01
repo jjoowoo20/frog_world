@@ -16,6 +16,7 @@ import 'dots.dart';
 import 'frog_actor.dart';
 import 'incident_painter.dart';
 import 'palette.dart';
+import 'roaming.dart';
 import 'scene.dart';
 import 'scenery.dart';
 import 'treasure_art.dart';
@@ -95,6 +96,11 @@ class PondMoment {
   /// 먹이를 받은 개구리, 시각, 하트가 새로 찼는지.
   (FrogId, double, bool)? fed;
 
+  /// 나들이 중인 개구리들과, 풍덩 튄 자리.
+  final Map<FrogId, Outing> outings = {};
+  final List<(Offset, double)> splashes = [];
+  static const splashTime = .55;
+
   /// 놓을 곳을 고르는 중인 소품.
   ({DecorId id, Offset at, bool ok})? ghost;
 
@@ -145,7 +151,12 @@ class PondMoment {
   Offset placeOf(FrogId id, Scene scene) {
     if (held case final h? when h.id == id) return h.at;
     final to = visits[id], i = incident;
-    if (to == null || i == null) return scene.spotOf(id);
+    if (to == null || i == null) {
+      final pose = outings[id]?.poseAt(t);
+      return pose == null
+          ? scene.spotOf(id)
+          : pose.ground - Offset(0, pose.lift);
+    }
     final k = math.min(
         id == settled ? 1.0 : smooth(0, Incident.enter, incidentAge),
         smooth(0, Incident.leave, i.length - incidentAge));
@@ -272,7 +283,14 @@ class PondPainter extends CustomPainter {
       paintPasser(c, p, s, t - born, under: false);
       c.restore();
     }
+    for (final o in m.outings.values) {
+      paintWake(c, o, t);
+    }
     _crowd(c, t, camera);
+    for (final (at, born) in m.splashes) {
+      final k = (t - born) / PondMoment.splashTime;
+      if (k >= 0 && k < 1) paintSplash(c, at, k);
+    }
     for (final id in m.gifts) {
       paintParcel(c, m.giftAt(id, s), t + id.index);
     }
@@ -401,7 +419,9 @@ class PondPainter extends CustomPainter {
           .contains(specOf(id).seat);
       final bob = !still && !top && math.sin(t * .8 + id.index * 2) > .8 ? 1 : 0;
       final held = m.held?.id == id;
-      final away = visiting || held || decor != null;
+      final pose =
+          visiting || held || since < 0 ? null : m.outings[id]?.poseAt(t);
+      final away = visiting || held || decor != null || pose != null;
       if (seen(seat)) {
         layers.add((
           seat.dy - 1,
@@ -413,11 +433,37 @@ class PondPainter extends CustomPainter {
       if (held || decor != null && decor == hidden) continue;
       var at = m.placeOf(id, s);
       if (!seen(at) && !visiting) continue;
+      if (pose != null && pose.kind != Roam.sit) {
+        // 뛰거나 헤엄치는 중
+        final o = m.outings[id]!;
+        layers.add((
+          pose.ground.dy + (pose.kind == Roam.leap ? 2 : 0),
+          () {
+            c.save();
+            c.translate(at.dx.roundToDouble(), at.dy.roundToDouble());
+            if (pose.kind == Roam.leap) {
+              paintFlyingFrog(c, id);
+            } else {
+              final dx = pose.ground.dx - o.poseAt(t - .2).ground.dx;
+              paintSwimmingFrog(c, id, t + id.index,
+                  look: dx < -.8 ? -1 : dx > .8 ? 1 : 0,
+                  croak: t - (m.tappedAt[id] ?? -1e9) < .9,
+                  resting: pose.kind == Roam.float);
+            }
+            c.restore();
+            if (m.fed case (final who, final then, final grew)
+                when who == id && t - then < 1.8) {
+              paintHearts(c, at, (t - then) / 1.8, grew);
+            }
+          },
+        ));
+        continue;
+      }
       final rider = top && visiting && id != m.incident!.host;
       final depth = at.dy + (rider ? 18 : 0);
       if (decor != null && !visiting) {
         at += perchOn(decor, t, stuck: top);
-      } else {
+      } else if (pose == null) {
         at += Offset(0, sink + bob + 0.0);
       }
       layers.add((

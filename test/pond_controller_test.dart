@@ -45,8 +45,8 @@ void main() {
   test('물방울이 모여야 살 수 있고, 정해진 순서로 온다', () async {
     final pond = open();
     await pond.load();
-    expect(pond.cost, 5);
-    watch(pond, const Duration(minutes: 4, seconds: 58));
+    expect(pond.cost, 10);
+    watch(pond, const Duration(minutes: 9, seconds: 58));
     expect(pond.canBuy, isFalse);
     expect(pond.buy(), isFalse);
     watch(pond, const Duration(seconds: 3));
@@ -140,8 +140,11 @@ void main() {
     final from = b.gifts.firstWhere((g) => b.treasureAt(g) == null);
     final before = b.drops;
     final got = b.openGift(from)!;
-    expect((got.first, got.drops), (true, 120));
-    expect(b.drops - before, 120);
+    // 10분 벌이는 120이지만 다음 개구리 값의 12%까지만.
+    final most = (b.cost! * treatCap).round();
+    expect(most, lessThan(120));
+    expect((got.first, got.drops), (true, most));
+    expect(b.drops - before, most);
     expect(b.openGift(from), isNull);
     expect(b.treasureAt(from), isNotNull);
     expect(b.gifts.length, 2);
@@ -427,7 +430,7 @@ void main() {
     now = now.subtract(const Duration(days: 1));
     a.tick();
     expect(a.approach, 0);
-    watch(a, const Duration(minutes: 5, seconds: 1));
+    watch(a, const Duration(minutes: 10, seconds: 1));
     expect(a.canBuy, isTrue);
     store.data = '{깨짐';
     final b = open();

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frog_world/game/economy.dart';
 import 'package:frog_world/game/frog_catalog.dart';
+import 'package:frog_world/game/incidents.dart';
 import 'package:frog_world/game/pond_controller.dart';
 
 class _Memory implements PondStore {
@@ -12,7 +13,9 @@ class _Memory implements PondStore {
 
 /// 실제 규칙을 5초씩 돌려, 개구리마다 걸린 분을 잰다.
 /// [session]분마다 껐다 켜고, [pops]는 1분에 누르는 물방울 수.
-Future<List<double>> _play({required int session, double pops = 0}) async {
+/// [eager]면 6분마다 새 사건을 보고, 껐다 켤 때마다 선물도 연다.
+Future<List<double>> _play(
+    {required int session, double pops = 0, bool eager = false}) async {
   var now = DateTime(2026);
   final pond = PondController(store: _Memory(), clock: () => now);
   await pond.load();
@@ -29,9 +32,18 @@ Future<List<double>> _play({required int session, double pops = 0}) async {
       pond.leave();
       now = now.add(const Duration(minutes: 4));
       pond.comeBack();
+      if (eager) [...pond.gifts].forEach(pond.openGift);
     }
-    for (owed += pops / 12; owed >= 1; owed--) {
+    for (owed += pops / 12 / bubbleGap(pond.income); owed >= 1; owed--) {
       pond.popBubble();
+    }
+    if (eager && steps % 72 == 0) {
+      for (final i in incidents) {
+        if (pond.canHappen(i) && pond.witnessedAt(i.id) == null) {
+          pond.witness(i.id);
+          break;
+        }
+      }
     }
     pond.buy();
     if (pond.welcome() != null) {
@@ -48,7 +60,23 @@ void main() {
     for (var i = 1; i < costs.length; i++) {
       expect(costs[i], greaterThan(costs[i - 1]));
     }
-    expect(costs.first, 5);
+    expect(costs.first, 10);
+  });
+
+  test('놀아 주고 받는 보너스 하나로는 개구리를 살 수 없다', () {
+    var income = 0.0;
+    for (final f in frogCatalog) {
+      final cost = f.id.index == 0 ? null : costOf(f.id);
+      if (cost != null) {
+        for (final m in [newGiftMinutes, newTaleMinutes, passerMinutes]) {
+          expect(treatWorth(m, income, cost), lessThanOrEqualTo(cost * .15));
+        }
+        // 물방울도 1분에 벌이의 배 가까이를 넘지 않는다.
+        expect(bubbleWorth(income) * 60 / 29 / bubbleGap(income),
+            lessThan(income * 1.1), reason: '$income');
+      }
+      income += dropsPerMinute[f.rarity]!;
+    }
   });
 
   test('켜 두기만 하면 뒤로 갈수록 오래 걸리고, 놀아 주면 빨라진다', () async {
@@ -67,7 +95,19 @@ void main() {
         expect(group(i + 3), greaterThan(group(i)));
       }
     }
-    expect(idle.first, closeTo(5, .5));
+    final eager = await _play(session: 60, pops: 2, eager: true);
+    double first(List<double> w, int n) => hours(w.sublist(0, n));
+    // ignore: avoid_print
+    print('열심히 ${hours(eager).toStringAsFixed(1)}시간: ${show(eager)}');
+    for (final (name, w) in [('켜 두기만', idle), ('열심히', eager)]) {
+      // ignore: avoid_print
+      print('$name: 다섯 마리 ${(first(w, 4) * 60).round()}분, '
+          '일반 존 ${first(w, 11).toStringAsFixed(1)}시간');
+    }
+    expect(idle.first, closeTo(10, .5));
+    // 열심히 놀아도 초반이 순식간에 끝나지 않는다.
+    expect(first(eager, 4) * 60, greaterThan(35));
+    expect(first(eager, 11), greaterThan(2.5));
     expect(hours(idle), inInclusiveRange(30, 45));
     expect(hours(playing), lessThan(hours(idle) * .75));
   });

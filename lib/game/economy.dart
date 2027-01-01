@@ -37,9 +37,24 @@ const newTaleMinutes = 8.0,
     newPairMinutes = .5,
     bubbleShare = .4;
 
+/// 보너스 한 번으로 벌 수 있는 최대. 다음 개구리 값의 몇 배인지.
+/// 초반에 사건이나 선물 하나로 개구리를 통째로 사 버리지 못하게 막는다.
+const treatCap = .12;
+
+/// 놀아 주고 버는 물방울. [minutes]분 벌이지만 값의 [treatCap]을 넘지 않는다.
+int treatWorth(double minutes, double income, int? cost) {
+  final n = income * minutes;
+  return math.max(1, (cost == null ? n : math.min(n, cost * treatCap)).round());
+}
+
+/// 일반 개구리마다 걸리는 분. 첫 친구는 금방, 그다음부터 확 길어진다.
+const _commonWait = [0, 10, 18, 27, 35, 42, 48, 53, 58, 62, 66, 70];
+
 /// 아무 보너스 없이 켜 두기만 했을 때 이 개구리까지 걸리는 분.
-/// 앞 개구리보다 5분씩 길어지고, 등급이 오르면 더 길어진다.
-double patienceFor(FrogId id) => 5 * id.index * _patience[specOf(id).rarity]!;
+/// 희귀부터는 5분씩 길어지고, 등급이 오르면 더 길어진다.
+double patienceFor(FrogId id) => id.index < _commonWait.length
+    ? _commonWait[id.index].toDouble()
+    : 5 * id.index * _patience[specOf(id).rarity]!;
 
 /// 개구리를 데려오는 값(물방울). 앞 개구리들이 모두 와 있을 때의 벌이로 매긴다.
 int costOf(FrogId id) {
@@ -59,6 +74,11 @@ int costOf(FrogId id) {
 
 /// 물방울 하나를 눌렀을 때 버는 양.
 int bubbleWorth(double income) => math.max(1, (income * bubbleShare).ceil());
+
+/// 물방울이 맺히는 간격의 배수. 올림해서 더 준 만큼 드물게 맺힌다.
+/// 벌이가 작은 초반일수록 차이가 크다.
+double bubbleGap(double income) =>
+    bubbleWorth(income) / (income * bubbleShare);
 
 /// 켜 두는 동안 깊어지는 고요함.
 class Calm {
