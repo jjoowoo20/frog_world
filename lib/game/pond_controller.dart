@@ -149,10 +149,30 @@ class PondController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 지금까지 서로 만나게 해 준 짝의 수.
+  int get pairs => _pairs.length;
+  final Set<String> _pairs = {};
+
+  static String _pairKey(FrogId a, FrogId b) =>
+      ([a.name, b.name]..sort()).join('+');
+
+  /// 둘을 만나게 했다. 처음이면 번 물방울, 아니면 0.
+  int introduce(FrogId a, FrogId b) {
+    if (!_pairs.add(_pairKey(a, b))) return 0;
+    final n = math.max(1, (income * newPairMinutes).round());
+    _drops += n;
+    _changed();
+    return n;
+  }
+
   /// 사건을 끝까지 지켜봤다. 처음 본 것이면 참.
-  bool witness(IncidentId id) {
+  ///
+  /// [byHand]는 직접 붙여 놓아 벌어진 사건. 되풀이해서는 벌 수 없다.
+  bool witness(IncidentId id, {bool byHand = false}) {
     final first = !_tales.containsKey(id);
-    _drops += income * (first ? newTaleMinutes : oldTaleMinutes);
+    if (first || !byHand) {
+      _drops += income * (first ? newTaleMinutes : oldTaleMinutes);
+    }
     if (first) _tales[id] = _clock();
     _changed();
     return first;
@@ -320,6 +340,7 @@ class PondController extends ChangeNotifier {
       _snacks = 0;
       _passers.clear();
       _gifts.clear();
+      _pairs.clear();
       _treasures.clear();
       _drops = 0;
       _invitedAt = null;
@@ -375,6 +396,9 @@ class PondController extends ChangeNotifier {
         _treasures[f] = DateTime.fromMillisecondsSinceEpoch(at);
       }
     }
+    _pairs.addAll([
+      for (final p in data['pairs'] as List<dynamic>? ?? const []) p as String,
+    ]);
     final byName = FrogId.values.asNameMap();
     for (final name in data['gifts'] as List<dynamic>? ?? const []) {
       if (byName[name] case final id? when _met.containsKey(id)) _gifts.add(id);
@@ -470,6 +494,7 @@ class PondController extends ChangeNotifier {
             e.key.name: e.value.millisecondsSinceEpoch,
         },
         'gifts': [for (final g in _gifts) g.name],
+        'pairs': [..._pairs],
         'drops': _drops,
         if (_invitedAt case final at?) 'invited': at.millisecondsSinceEpoch,
           'seen': _lastSeen.millisecondsSinceEpoch,

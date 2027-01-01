@@ -8,6 +8,7 @@ import 'package:frog_world/game/friendship.dart';
 import 'package:frog_world/game/frog_catalog.dart';
 import 'package:frog_world/game/incidents.dart';
 import 'package:frog_world/game/pond_controller.dart';
+import 'package:frog_world/game/meetings.dart';
 import 'package:frog_world/main.dart';
 import 'package:frog_world/screens/pixel_panel.dart';
 import 'package:frog_world/screens/zone_tabs.dart';
@@ -367,6 +368,83 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     });
+  });
+
+  testWidgets('개구리를 집어 짝 옆에 놓으면 사건이, 아니면 대화가 벌어진다', (tester) async {
+    const size = Size(390, 844);
+    tester.view
+      ..physicalSize = size
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var now = DateTime(2026, 1, 1, 12);
+    final pond = PondController(store: MemoryStore(), clock: () => now);
+    await pond.load();
+    // 이끼, 진흙, 조약돌까지 아홉 마리
+    bringUntil(pond, 9, (d) => now = now.add(d));
+    for (final g in pond.gifts) {
+      pond.openGift(g);
+    }
+    await tester.pumpWidget(FrogWorldApp(pond: pond, fixedHour: 12));
+    Future<void> run(double seconds) async {
+      for (var i = 0; i < seconds * 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    final scene = Scene(size, 1);
+    // 보고 있는 쪽에서의 화면 좌표
+    Offset on(FrogId id, [Offset by = Offset.zero]) =>
+        scene.toScreen(scene.spotOf(id) -
+            Offset(scene.pageOf(id) * scene.w + 0.0, 9) +
+            by);
+
+    await run(.5);
+    await tester.tap(find.bySemanticsLabel('이전 연못'));
+    await run(2);
+
+    // 1. 짝이 맞는 둘: 진흙을 이끼 옆으로
+    var hand = await tester.startGesture(on(FrogId.mud));
+    await run(.4);
+    await hand.moveTo(on(FrogId.moss, const Offset(18, 6)));
+    await run(.3);
+    await hand.up();
+    await run(3);
+    expect(find.text(keepWords('선물이야. 받아!')), findsOneWidget);
+    await run(13);
+    expect(pond.witnessedAt(IncidentId.mudBall), isNotNull);
+
+    // 2. 짝이 아닌 둘: 짧은 대화만 하고 돌아간다.
+    final witnessed = pond.witnessed;
+    hand = await tester.startGesture(on(FrogId.kid));
+    await run(.4);
+    await hand.moveTo(on(FrogId.mud, const Offset(-16, -6)));
+    await run(.3);
+    await hand.up();
+    await run(.8);
+    final first = chatOf(FrogId.kid, FrogId.mud).beats.first.text;
+    expect(find.text(keepWords(first)), findsOneWidget);
+    expect(pond.pairs, 2);
+    await run(8);
+    expect(pond.witnessed, witnessed);
+
+    // 3. 화면 끝에 머물러 옆 연못으로: 꼬마를 조약돌 위에
+    hand = await tester.startGesture(on(FrogId.kid));
+    await run(.4);
+    await hand.moveTo(const Offset(384, 500));
+    await run(1);
+    await hand.moveTo(on(FrogId.pebble, const Offset(4, -6)));
+    await run(2);
+    await hand.up();
+    await run(3.2);
+    expect(find.text(keepWords('이 돌 되게 폭신하다!')), findsOneWidget);
+    await run(13);
+    expect(pond.witnessedAt(IncidentId.stoneSeat), isNotNull);
+
+    // 빈 물 위에 놓으면 혼자 있다가 돌아간다.
+    await tester.longPressAt(on(FrogId.pebble));
+    await run(7);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('다녀오면 선물이 놓여 있고, 열면 보물 상자에 들어간다', (tester) async {

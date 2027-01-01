@@ -40,7 +40,7 @@ class Beat {
 
 class Incident {
   const Incident({
-    required this.id,
+    required IncidentId id,
     required this.title,
     required this.tale,
     required this.hint,
@@ -49,9 +49,23 @@ class Incident {
     this.length = 14,
     this.onTop = false,
     this.decor,
-  });
+  }) : _id = id;
 
-  final IncidentId id;
+  /// 목격담에 남지 않는 소소한 만남.
+  const Incident.meeting({
+    required this.cast,
+    required this.beats,
+    this.length = 6.6,
+  })  : _id = null,
+        title = '',
+        tale = '',
+        hint = '',
+        onTop = false,
+        decor = null;
+
+  final IncidentId? _id;
+  bool get isStory => _id != null;
+  IncidentId get id => _id!;
   final String title;
 
   /// 도감에 남는 목격담.

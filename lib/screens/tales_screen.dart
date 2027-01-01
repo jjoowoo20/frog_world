@@ -44,7 +44,8 @@ class TalesScreen extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 14),
                     child: Text(
-                        keepWords('연못을 가만히 보고 있으면 가끔 개구리들끼리 일을 벌여요.'),
+                        keepWords('가만히 보고 있으면 저절로 벌어져요. 단서를 보고 짝을 찾아 직접 붙여 놓을 수도 있어요. '
+                            '지금까지 만나게 해 준 짝은 ${pond.pairs}쌍이에요.'),
                         style: TextStyle(
                             color: inkColor.withValues(alpha: .82),
                             fontSize: 14,

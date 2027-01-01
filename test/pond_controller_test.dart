@@ -7,6 +7,7 @@ import 'package:frog_world/game/economy.dart';
 import 'package:frog_world/game/friendship.dart';
 import 'package:frog_world/game/frog_catalog.dart';
 import 'package:frog_world/game/incidents.dart';
+import 'package:frog_world/game/meetings.dart';
 import 'package:frog_world/game/settings.dart';
 import 'package:frog_world/game/treasures.dart';
 import 'package:frog_world/game/weather.dart';
@@ -163,6 +164,48 @@ void main() {
       }
     }
     expect(b.treasureCount, 12);
+  });
+
+  test('손으로 붙여 놓은 사건은 처음 볼 때만, 짝은 한 번만 번다', () async {
+    final pond = open();
+    await pond.load();
+    bringUntil(pond, 12, pass);
+    final from = pond.drops;
+    expect(pond.introduce(FrogId.tree, FrogId.kid), 6);
+    expect(pond.introduce(FrogId.kid, FrogId.tree), 0);
+    expect(pond.witness(IncidentId.stoneSeat, byHand: true), isTrue);
+    expect(pond.drops - from, 6 + 96);
+    expect(pond.witness(IncidentId.stoneSeat, byHand: true), isFalse);
+    expect(pond.drops - from, 6 + 96, reason: '되풀이해서 벌 수 없다');
+    await pond.save();
+    final again = open();
+    await again.load();
+    expect(again.pairs, 1);
+    expect(again.introduce(FrogId.tree, FrogId.kid), 0);
+  });
+
+  test('모든 사건은 두 마리를 붙여 놓아 찾을 수 있고, 자리는 물 위에 있다', () {
+    for (final i in incidents) {
+      for (final a in i.cast) {
+        for (final b in i.cast) {
+          if (a != b) expect(storiesOf(a, b), contains(i));
+        }
+      }
+    }
+    for (final size in const [Size(390, 844), Size(320, 568), Size(1280, 720)]) {
+      final scene = Scene(size, 1);
+      for (var p = 0; p < scene.pages.length; p++) {
+        for (final other in scene.pages[p].frogs) {
+          final to = scene.spotOf(other);
+          for (final hand in [to - const Offset(20, 9), to + const Offset(24, 6)]) {
+            final at = scene.besideSpot(to, hand, p, FrogId.grandpa);
+            expect(at.dx - p * scene.w, inInclusiveRange(10, scene.w - 10));
+            expect((at - to).distance, greaterThan(17),
+                reason: '$size $other');
+          }
+        }
+      }
+    }
   });
 
   test('놀아 주면 물방울을 더 번다', () async {

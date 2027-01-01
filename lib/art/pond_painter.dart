@@ -105,45 +105,61 @@ class PondMoment {
   /// 제자리를 떠나 놀러 온 개구리가 멈추는 곳.
   Map<FrogId, Offset> visits = const {};
 
-  void begin(Incident i, Scene scene) {
-    final page = scene.pageOf(i.host);
+  /// 사건이 벌어지는 페이지와, 손으로 내려놓아 이미 와 있는 개구리.
+  int incidentPage = 0;
+  FrogId? settled;
+
+  /// 손에 들린 개구리와 그 발밑. 내려놓으면 만날 상대도.
+  ({FrogId id, Offset at, FrogId? near})? held;
+
+  /// 사건을 시작한다. 손으로 데려왔다면 [brought]를 [at]에 내려놓은 채로.
+  void begin(Incident i, Scene scene, {int? page, FrogId? brought, Offset? at}) {
+    final p = page ?? scene.pageOf(i.host);
     final spots = <FrogId, Offset>{};
+    if (brought != null) spots[brought] = at!;
+    if (!spots.containsKey(i.host) && scene.pageOf(i.host) != p) {
+      spots[i.host] = scene.visitNear(at!, p, [...spots.values]);
+    }
+    final host = spots[i.host] ?? scene.spotOf(i.host);
     for (final id in i.cast.skip(1)) {
       if (i.onTop) {
-        spots[id] = scene.spotOf(i.host) - const Offset(0, 17);
-      } else if (scene.pageOf(id) != page) {
-        spots[id] = scene.visitSpot(i.host, [...spots.values]);
+        spots[id] = host - const Offset(0, 17);
+      } else if (!spots.containsKey(id) && scene.pageOf(id) != p) {
+        spots[id] = scene.visitNear(host, p, [...spots.values]);
       }
     }
     incident = i;
     incidentAge = 0;
+    incidentPage = p;
+    settled = brought;
     visits = spots;
   }
 
   void finish() {
     incident = null;
+    settled = null;
     visits = const {};
   }
 
   /// 지금 서 있는 곳(발밑). 오가는 중이면 그 사이 어디쯤.
   Offset placeOf(FrogId id, Scene scene) {
+    if (held case final h? when h.id == id) return h.at;
     final to = visits[id], i = incident;
     if (to == null || i == null) return scene.spotOf(id);
-    final k = math.min(smooth(0, Incident.enter, incidentAge),
+    final k = math.min(
+        id == settled ? 1.0 : smooth(0, Incident.enter, incidentAge),
         smooth(0, Incident.leave, i.length - incidentAge));
-    final page = scene.pageOf(i.host);
-    if (i.onTop) {
-      // 같은 연못이면 제자리에서, 아니면 가장자리에서 폴짝.
-      final from = scene.pageOf(id) == page
-          ? scene.spotOf(id)
-          : Offset(page * scene.w - 24, to.dy + 20);
-      return Offset.lerp(from, to, k)! -
-          Offset(0, math.sin(k * math.pi) * 26);
-    }
-    final left = to.dx - page * scene.w < scene.w / 2;
-    final edge = Offset(
-        left ? page * scene.w - 32.0 : (page + 1) * scene.w + 32.0, to.dy);
-    return Offset.lerp(edge, to, k)!;
+    // 같은 연못에 살면 제자리에서, 아니면 화면 밖에서 오간다.
+    final left = to.dx - incidentPage * scene.w < scene.w / 2;
+    final from = scene.pageOf(id) == incidentPage
+        ? scene.spotOf(id)
+        : Offset(
+            left
+                ? incidentPage * scene.w - 32.0
+                : (incidentPage + 1) * scene.w + 32.0,
+            to.dy + (i.onTop ? 20 : 0));
+    final hop = i.onTop && id != i.host ? math.sin(k * math.pi) * 26 : 0.0;
+    return Offset.lerp(from, to, k)! - Offset(0, hop);
   }
 
   /// 열린 존까지의 페이지 수.
@@ -276,6 +292,7 @@ class PondPainter extends CustomPainter {
           burst: p == m.arrivalPage ? m.arrivalAge : 1e9);
     }
     _flyer(c);
+    _held(c, t);
     c.restore();
     paintWillow(c, s, t);
     if (tinted) c.restore();
@@ -383,7 +400,8 @@ class PondPainter extends CustomPainter {
       final still = const {Seat.stone, Seat.throne, Seat.ice}
           .contains(specOf(id).seat);
       final bob = !still && !top && math.sin(t * .8 + id.index * 2) > .8 ? 1 : 0;
-      final away = visiting || decor != null;
+      final held = m.held?.id == id;
+      final away = visiting || held || decor != null;
       if (seen(seat)) {
         layers.add((
           seat.dy - 1,
@@ -392,10 +410,11 @@ class PondPainter extends CustomPainter {
         ));
       }
       if (!m.residents.contains(id) || since < 0) continue;
-      if (decor != null && decor == hidden) continue;
+      if (held || decor != null && decor == hidden) continue;
       var at = m.placeOf(id, s);
       if (!seen(at) && !visiting) continue;
-      final depth = at.dy + (top && visiting ? 18 : 0);
+      final rider = top && visiting && id != m.incident!.host;
+      final depth = at.dy + (rider ? 18 : 0);
       if (decor != null && !visiting) {
         at += perchOn(decor, t, stuck: top);
       } else {
@@ -404,7 +423,7 @@ class PondPainter extends CustomPainter {
       layers.add((
         depth,
         () {
-          if (visiting && !top && !isSoaking(id)) {
+          if (visiting && !rider && !isSoaking(id)) {
             paintPad(c, at.dx, at.dy - 2, 21, 7);
           }
           c.save();
@@ -435,13 +454,37 @@ class PondPainter extends CustomPainter {
     for (final i in order) {
       layers[i].$2();
     }
-    if (m.incident case final i?) {
+    if (m.incident case final i? when i.isStory) {
       paintIncident(c, i.id, m.incidentAge, (id) {
         final decor = m.visits.containsKey(id) ? null : decorUsedBy(id);
         final at = m.placeOf(id, s);
         return decor == null ? at : at + perchOn(decor, t, stuck: top);
       });
     }
+  }
+
+  /// 손에 들려 대롱거리는 개구리와, 내려놓으면 만날 상대의 표시.
+  void _held(Canvas c, double t) {
+    final h = moment.held;
+    if (h == null) return;
+    void dots(Offset o, double rx, double ry, int color) {
+      for (var i = 0; i < 20; i++) {
+        if ((i + (t * 5).floor()) % 3 == 0) continue;
+        final a = i * math.pi / 10;
+        box(c, o.dx + math.cos(a) * rx, o.dy + math.sin(a) * ry, 2, 1, color);
+      }
+    }
+
+    if (h.near case final id?) {
+      dots(moment.placeOf(id, scene) - const Offset(1, 2), 24, 9, 0xFFF1B8);
+    } else {
+      dots(h.at + const Offset(-1, 6), 15, 5, 0xFFFFFF);
+    }
+    final sway = (math.sin(t * 9) * 1.4).round();
+    c.save();
+    c.translate(h.at.dx.roundToDouble() + sway, h.at.dy.roundToDouble());
+    paintFlyingFrog(c, h.id);
+    c.restore();
   }
 
   void _ghost(Canvas c, double t) {

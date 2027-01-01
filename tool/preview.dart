@@ -15,6 +15,7 @@ import 'package:frog_world/game/decor.dart';
 import 'package:frog_world/game/economy.dart';
 import 'package:frog_world/game/frog_catalog.dart';
 import 'package:frog_world/game/incidents.dart';
+import 'package:frog_world/game/meetings.dart';
 import 'package:frog_world/game/weather.dart';
 
 Future<void> _save(String name, Size size, void Function(Canvas) draw) async {
@@ -121,6 +122,71 @@ void main() {
         ..tally = const Tally(80, 80)
         ..fed = (FrogId.tree, 8.2, true));
       await _pond('snow', phone, 20, all(9)..weather = Weather.snow);
+      // 집어서 옮기기
+      {
+        const size = Size(390, 844);
+        final s = Scene(size, 1);
+        final back = PondBackdrop(s, PondPalette.at(12));
+        PondMoment at(FrogId other, void Function(PondMoment m, int page) set) {
+          final page = s.pageOf(other);
+          final m = all(21)
+            ..openPages = s.pages.length
+            ..camera = page * s.w + 0.0;
+          set(m, page);
+          return m;
+        }
+
+        PondMoment drop(FrogId brought, FrogId other, Incident i, double age) =>
+            at(other, (m, page) {
+              final to = s.spotOf(other);
+              m
+                ..begin(i, s,
+                    page: page,
+                    brought: brought,
+                    at: s.besideSpot(
+                        to, to + const Offset(20, 4), page, brought))
+                ..incidentAge = age;
+            });
+        final shots = [
+          at(
+              FrogId.pebble,
+              (m, page) => m.held = (
+                    id: FrogId.kid,
+                    at: s.spotOf(FrogId.pebble) + const Offset(-6, -14),
+                    near: FrogId.pebble
+                  )),
+          drop(FrogId.pebble, FrogId.kid, incidentOf(IncidentId.stoneSeat), 7),
+          drop(FrogId.pond, FrogId.guitar, incidentOf(IncidentId.duet), 7),
+          drop(FrogId.snowman, FrogId.tangerine,
+              incidentOf(IncidentId.hotSpring), 9),
+          at(
+              FrogId.tree,
+              (m, page) => m.held = (
+                    id: FrogId.chubby,
+                    at: s.spotOf(FrogId.tree) + const Offset(20, 40),
+                    near: null
+                  )),
+          drop(FrogId.galaxy, FrogId.tree, chatOf(FrogId.galaxy, FrogId.tree), 3),
+          drop(FrogId.blossom, FrogId.snowman,
+              incidentOf(IncidentId.petalVsSnow), 6.8),
+          drop(FrogId.umbrella, FrogId.drop, incidentOf(IncidentId.rainShare), 9),
+        ];
+        await _save('grab', const Size(1600, 1180), (c) {
+          for (var k = 0; k < shots.length; k++) {
+            c.save();
+            c.translate(k % 4 * 400.0, k ~/ 4 * 590.0);
+            c.clipRect(const Rect.fromLTWH(0, 0, 390, 580));
+            c.translate(0, -230);
+            PondPainter(
+                    moment: shots[k],
+                    backdrop: back,
+                    ratio: 1,
+                    repaint: ValueNotifier(0))
+                .paint(c, size);
+            c.restore();
+          }
+        });
+      }
       // 선물 30종
       await _save('treasures', const Size(1320, 1040), (c) {
         c.drawColor(const Color(0xFFFFF9EC), BlendMode.src);

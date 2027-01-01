@@ -34,6 +34,7 @@ const newTaleMinutes = 8.0,
     feedMinutes = .5,
     newGiftMinutes = 10.0,
     oldGiftMinutes = 4.0,
+    newPairMinutes = .5,
     bubbleShare = .4;
 
 /// 아무 보너스 없이 켜 두기만 했을 때 이 개구리까지 걸리는 분.

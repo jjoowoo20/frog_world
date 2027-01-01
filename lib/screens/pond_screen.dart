@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 import '../art/calm_art.dart' show passerStay;
 import '../art/palette.dart';
@@ -14,6 +16,7 @@ import '../game/economy.dart';
 import '../game/friendship.dart';
 import '../game/frog_catalog.dart';
 import '../game/incidents.dart';
+import '../game/meetings.dart';
 import '../game/pond_controller.dart';
 import '../game/settings.dart';
 import '../game/sound.dart';
@@ -94,6 +97,14 @@ class _PondScreenState extends State<PondScreen>
   final _luck = math.Random();
   late double _nextIncident = _after(25, 45);
   double _incidentAt = 0;
+
+  /// 지금 사건이 손으로 붙여 놓아 벌어진 것인지.
+  bool _byHand = false;
+
+  /// 개구리를 들고 있는 손가락과, 화면 끝에 머문 때.
+  Offset? _finger;
+  double _edgeSince = -1;
+  int _lifts = 0;
   int _beat = 0;
 
   /// 위쪽에 잠깐 뜨는 알림.
@@ -277,6 +288,135 @@ class _PondScreenState extends State<PondScreen>
         ? '날벌레 1마리! 개구리를 눌러서 줘 보세요'
         : '날벌레 ${pond.snacks}마리');
     return true;
+  }
+
+  // ── 집어서 옮기기 ──
+
+  FrogId? _frogAt(Offset at) {
+    final front = [..._moment.residents]..sort(
+        (a, b) => _standOf(b).dy.compareTo(_standOf(a).dy));
+    for (final id in front) {
+      if (id == _moment.arriving && !_splashed) continue;
+      final off = at - _standOf(id) + const Offset(0, 11);
+      if (off.dx.abs() < 18 && off.dy.abs() < 15) return id;
+    }
+    return null;
+  }
+
+  Offset _standOf(FrogId id) => _moment.standOf(id, _scene);
+
+  bool get _handsFree =>
+      _card == null && _gift == null && _opened == null && _moment.ghost == null;
+
+  bool _canGrab(Offset local) {
+    if (!_handsFree || _bakedFor == null) return false;
+    final cell = _scene.toCell(local);
+    final fly = _moment.flyAt(_scene);
+    if (fly != null && (fly - cell).distance <= 14) return false;
+    return _frogAt(cell + Offset(_moment.camera, 0)) != null;
+  }
+
+  void _grab(LongPressStartDetails d) {
+    final cell = _scene.toCell(d.localPosition) + Offset(_moment.camera, 0);
+    final id = _frogAt(cell);
+    if (id == null) return;
+    // 한창인 사건에서 빼내면 그 사건은 거기서 끝난다.
+    if (_moment.incident?.cast.contains(id) ?? false) _dropIncident();
+    _finger = d.localPosition;
+    _edgeSince = -1;
+    HapticFeedback.mediumImpact();
+    _carry(id);
+    _say(id, liftedCry(id, _lifts++), seconds: 1.3);
+  }
+
+  /// 손가락을 따라 든 개구리를 옮기고, 가까운 상대를 찾는다.
+  void _carry(FrogId id) {
+    final at = _scene.toCell(_finger!) + Offset(_moment.camera, 9);
+    FrogId? near;
+    var gap = double.infinity;
+    for (final other in _moment.residents) {
+      if (other == id || _scene.pageOf(other) != _page) continue;
+      if (_moment.visits.containsKey(other)) continue;
+      if (other == _moment.arriving && !_splashed) continue;
+      final d = _standOf(other) - at;
+      if (d.dx.abs() > 38 || d.dy.abs() > 27) continue;
+      if (d.distance < gap) {
+        near = other;
+        gap = d.distance;
+      }
+    }
+    _moment.held = (id: id, at: at, near: near);
+  }
+
+  /// 화면 끝에 잠깐 머물면 옆 연못으로 넘어간다.
+  void _runHeld(double t) {
+    final h = _moment.held;
+    if (h == null || _finger == null) return;
+    _carry(h.id);
+    final x = _finger!.dx / _scene.cell;
+    final side = x < 9 ? -1 : x > _scene.w - 9 ? 1 : 0;
+    if (side == 0) {
+      _edgeSince = -1;
+    } else if (_edgeSince < 0) {
+      _edgeSince = t;
+    } else if (t - _edgeSince > .6) {
+      _edgeSince = t + .5;
+      _goTo(_page + side);
+    }
+  }
+
+  void _letGo({bool cancelled = false}) {
+    final h = _moment.held;
+    _moment.held = null;
+    _finger = null;
+    if (h == null || cancelled) return;
+    if (_moment.incident != null) _dropIncident();
+    widget.sound.plop();
+    final other = h.near;
+    if (other == null) {
+      final at = _scene.ontoWater(h.at, _page);
+      _moment.ripples.add((at, _moment.t));
+      _stage(aloneOf(h.id, _lifts), h.id, at);
+      return;
+    }
+    final at = _scene.besideSpot(_scene.spotOf(other), h.at, _page, h.id);
+    _moment.ripples.add((at, _moment.t));
+    final stories = storiesOf(h.id, other);
+    final ready = [
+      for (final i in stories)
+        // 소품에서 벌어지는 일은 단골이 그 소품에 있어야 한다.
+        if (pond.canHappen(i) &&
+            (i.decor == null ||
+                h.id != i.host && _scene.pageOf(i.host) == _page))
+          i,
+    ]..sort((a, b) =>
+        (pond.witnessedAt(a.id) == null ? 0 : 1) -
+        (pond.witnessedAt(b.id) == null ? 0 : 1));
+    final gained = pond.introduce(h.id, other);
+    if (ready.isNotEmpty) {
+      _stage(ready.first, h.id, at);
+      return;
+    }
+    _stage(chatOf(h.id, other), h.id, at);
+    if (stories.isNotEmpty) {
+      final i = stories.first;
+      _tell(
+          i.decor != null && i.cast.every(pond.hasMet)
+              ? pond.decor.containsKey(i.decor)
+                  ? '소품 쪽으로 데려가면 뭔가 일어날 것 같아요'
+                  : '어떤 소품이 있으면 뭔가 일어날 것 같아요'
+              : '누가 더 있으면 뭔가 일어날 것 같아요',
+          6);
+    } else if (gained > 0) {
+      _tell('처음 만난 사이예요. 물방울 +$gained');
+    }
+  }
+
+  void _stage(Incident i, FrogId brought, Offset at) {
+    _moment.begin(i, _scene, page: _page, brought: brought, at: at);
+    _incidentAt = _moment.t;
+    _beat = 0;
+    _byHand = true;
   }
 
   // ── 물방울과 손님 ──
@@ -491,10 +631,11 @@ class _PondScreenState extends State<PondScreen>
       _moment.begin(pool[_luck.nextInt(pool.length)], _scene);
       _incidentAt = t;
       _beat = 0;
+      _byHand = false;
       return;
     }
     // 다른 데로 가 버리면 그 사건은 못 본 것이다.
-    if (_scene.pageOf(i.host) != _page) {
+    if (_moment.incidentPage != _page) {
       _dropIncident();
       return;
     }
@@ -505,11 +646,12 @@ class _PondScreenState extends State<PondScreen>
     }
     if (age < i.length) return;
     _dropIncident();
+    if (!i.isStory) return;
     final fresh = pond.witnessedAt(i.id) == null;
     final n =
         (pond.income * (fresh ? newTaleMinutes : oldTaleMinutes)).round();
-    if (!pond.witness(i.id)) {
-      _tell('좋은 구경이었어요. 물방울 +$n');
+    if (!pond.witness(i.id, byHand: _byHand)) {
+      _tell(_byHand ? '이 둘은 만나면 꼭 이러네요' : '좋은 구경이었어요. 물방울 +$n');
     } else {
       widget.sound.chime();
       final gift = [
@@ -595,8 +737,10 @@ class _PondScreenState extends State<PondScreen>
             _card == null &&
             _gift == null &&
             _opened == null &&
+            _moment.held == null &&
             _moment.ghost == null);
     _runFly(t);
+    _runHeld(t);
     _runBubbles(t);
     _runPasser(t,
         still: !sliding && _card == null && _moment.ghost == null);
@@ -616,6 +760,7 @@ class _PondScreenState extends State<PondScreen>
     if (!_splashed ||
         sliding ||
         _moment.incident != null ||
+        _moment.held != null ||
         _moment.passer != null ||
         _moment.gains.isNotEmpty ||
         frame != _lastFrame) {
@@ -695,7 +840,7 @@ class _PondScreenState extends State<PondScreen>
 
   void _onTap(TapUpDetails d) {
     if (_card != null) {
-      setState(() => _card = null);
+      _closeCard();
       return;
     }
     if (_opened != null) {
@@ -716,19 +861,12 @@ class _PondScreenState extends State<PondScreen>
       _tapBush(page);
       return;
     }
-    // 앞에 있는 개구리부터 살핀다.
-    final front = [..._moment.residents]..sort(
-        (a, b) => _placeOf(b).dy.compareTo(_placeOf(a).dy));
-    for (final id in front) {
-      if (id == _moment.arriving && !_splashed) continue;
-      final off = at - _placeOf(id) + const Offset(0, 11);
-      if (off.dx.abs() < 18 && off.dy.abs() < 15) {
-        final talk = pond.talkOf(id);
-        final n = _said[id] ?? 0;
-        _said[id] = n + 1;
-        _say(id, talk[n % talk.length], offer: _moment.incident == null);
-        return;
-      }
+    if (_frogAt(at) case final id?) {
+      final talk = pond.talkOf(id);
+      final n = _said[id] ?? 0;
+      _said[id] = n + 1;
+      _say(id, talk[n % talk.length], offer: _moment.incident == null);
+      return;
     }
     if (at.dy > _scene.shore + 3 && at.dy < _scene.h * .9) {
       _moment.ripples.add((at, _moment.t));
@@ -737,6 +875,13 @@ class _PondScreenState extends State<PondScreen>
   }
 
   Offset _placeOf(FrogId id) => _moment.placeOf(id, _scene);
+
+  void _closeCard() {
+    setState(() => _card = null);
+    if (pond.pairs == 0) {
+      _tell('개구리를 꾹 누르면 집을 수 있어요. 다른 개구리 옆에 놓아 볼까요?', 9);
+    }
+  }
 
   /// 새로 열린 존으로 구경 간다.
   void _enterOpened() {
@@ -801,7 +946,24 @@ class _PondScreenState extends State<PondScreen>
               onHorizontalDragUpdate: _onDrag,
               onHorizontalDragEnd: _onDragEnd,
               onHorizontalDragCancel: () => _dragging = false,
-              child: RepaintBoundary(
+              child: RawGestureDetector(
+                gestures: {
+                  _GrabRecognizer:
+                      GestureRecognizerFactoryWithHandlers<_GrabRecognizer>(
+                    _GrabRecognizer.new,
+                    (g) => g
+                      ..hits = _canGrab
+                      ..onLongPressStart = _grab
+                      ..onLongPressMoveUpdate = ((d) {
+                        _finger = d.localPosition;
+                        // 말풍선이 따라오게 한다.
+                        if (_speaker != null) setState(() {});
+                      })
+                      ..onLongPressEnd = ((_) => _letGo())
+                      ..onLongPressCancel = () => _letGo(cancelled: true),
+                  ),
+                },
+                child: RepaintBoundary(
                 child: CustomPaint(
                   painter: PondPainter(
                     moment: _moment,
@@ -810,7 +972,7 @@ class _PondScreenState extends State<PondScreen>
                     repaint: _frame,
                   ),
                 ),
-              ),
+              )),
             ),
           ),
           if (_moment.ghost != null) ...[
@@ -1009,7 +1171,7 @@ class _PondScreenState extends State<PondScreen>
                       key: ValueKey(_card!.id),
                       title: '${_card!.name}가 놀러 왔어요',
                       line: _card!.line,
-                      onTap: () => setState(() => _card = null),
+                      onTap: _closeCard,
                     )
                   : _opened != null && _splashed
                       ? _WelcomeCard(
@@ -1128,6 +1290,17 @@ class _WelcomeCard extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// 개구리 위에서 잠깐 누르고 있으면 집는다. 물이나 풀숲에서는 나서지 않는다.
+class _GrabRecognizer extends LongPressGestureRecognizer {
+  _GrabRecognizer() : super(duration: const Duration(milliseconds: 230));
+
+  bool Function(Offset local) hits = (_) => false;
+
+  @override
+  bool isPointerAllowed(PointerDownEvent event) =>
+      hits(event.localPosition) && super.isPointerAllowed(event);
 }
 
 /// 옆 연못으로 넘어가는 화살표.

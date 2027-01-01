@@ -185,6 +185,47 @@ class Scene {
     return best;
   }
 
+  /// 들고 온 개구리를 [other] 곁에 내려놓을 자리. 들고 있던 [hand] 쪽으로.
+  Offset besideSpot(Offset other, Offset hand, int page, FrogId brought) {
+    final bush = bushOf(page);
+    final seats = [
+      for (final id in pages[page].frogs)
+        if (id != brought && spotOf(id) != other) spotOf(id),
+    ];
+    var best = hand, bestScore = double.negativeInfinity;
+    for (final (dx, dy) in const [
+      (-34, 3), (34, 3), (-31, 13), (31, 13), (-31, -10), (31, -10),
+      (-16, 23), (16, 23), (0, 25), (-14, -24), (14, -24),
+    ]) {
+      final at = other + Offset(dx + 0.0, dy + 0.0);
+      final x = at.dx - page * w;
+      if (x < 17 || x > w - 17 || at.dy < h * .46 || at.dy > h * .89) continue;
+      if ((at.dx - bush.dx).abs() < 42 && at.dy > bush.dy - 30) continue;
+      var room = 1.0;
+      for (final o in seats) {
+        room = math.min(
+            room,
+            math.sqrt(math.pow((at.dx - o.dx) / 32, 2) +
+                math.pow((at.dy - o.dy) / 22, 2)));
+      }
+      final score = room * 60 - (at - hand).distance;
+      if (score > bestScore) {
+        best = at;
+        bestScore = score;
+      }
+    }
+    return best;
+  }
+
+  /// 물 위의 내려놓을 수 있는 곳으로 끌어당긴다.
+  Offset ontoWater(Offset at, int page) {
+    final bush = bushOf(page);
+    final x = at.dx.clamp(page * w + 18.0, (page + 1) * w - 18.0);
+    var y = at.dy.clamp(h * .46, h * .87);
+    if ((x - bush.dx).abs() < 44 && y > bush.dy - 34) y = bush.dy - 34;
+    return Offset(x.roundToDouble(), y.roundToDouble());
+  }
+
   bool hasMoved(FrogId id) => _moved.containsKey(id);
 
   int pageOf(FrogId id) =>
@@ -201,8 +242,11 @@ class Scene {
 
   /// 놀러 온 개구리가 연잎을 대는 자리. 주인 가까이, 남의 자리는 피해서.
   /// [taken]은 이미 다른 손님이 차지한 곳.
-  Offset visitSpot(FrogId host, [List<Offset> taken = const []]) {
-    final page = pageOf(host), home = spotOf(host), bush = bushOf(page);
+  Offset visitSpot(FrogId host, [List<Offset> taken = const []]) =>
+      visitNear(spotOf(host), pageOf(host), taken);
+
+  Offset visitNear(Offset home, int page, [List<Offset> taken = const []]) {
+    final bush = bushOf(page);
     final seats = [
       for (final id in pages[page].frogs) seatOf(id),
       ...decor.values,
