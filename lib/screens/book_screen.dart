@@ -1,14 +1,12 @@
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
-import '../art/frog_actor.dart';
-import '../art/scenery.dart';
 import '../game/friendship.dart';
 import '../game/frog_catalog.dart';
 import '../game/pond_controller.dart';
 import '../game/treasures.dart';
+import 'frog_portrait.dart';
 import 'pixel_panel.dart';
 import 'tales_screen.dart';
 import 'treasure_screen.dart';
@@ -237,13 +235,8 @@ class _BookScreenState extends State<BookScreen>
     );
   }
 
-  Widget _portrait(FrogSpec f, bool known) => RepaintBoundary(
-        child: CustomPaint(
-          size: Size.infinite,
-          painter: _Portrait(
-              f.id, known, _time, MediaQuery.devicePixelRatioOf(context)),
-        ),
-      );
+  Widget _portrait(FrogSpec f, bool known) =>
+      FrogPortrait(f.id, known: known, time: _time);
 
   void _open(FrogSpec f) {
     final met = widget.pond.metAt(f.id)!;
@@ -419,47 +412,4 @@ class _NameDialogState extends State<_NameDialog> {
           ),
         ),
       );
-}
-
-class _Portrait extends CustomPainter {
-  _Portrait(this.id, this.known, this.time, this.ratio)
-      : super(repaint: known ? time : null);
-
-  final FrogId id;
-  final bool known;
-  final ValueNotifier<double> time;
-  final double ratio;
-
-  @override
-  void paint(Canvas c, Size size) {
-    // 칸 크기는 여기서도 화면 픽셀의 정수 배.
-    final fit = math.min(size.width / 54, size.height / 45) * ratio;
-    final cell = math.max(1, fit.floor()) / ratio;
-    c.save();
-    c.clipRect(Offset.zero & size);
-    c.translate((size.width / 2 * ratio).round() / ratio,
-        (size.height * .84 * ratio).round() / ratio);
-    c.scale(cell);
-    // 낚싯대가 오른쪽으로 길게 나와 왼쪽으로 당겨 앉힌다.
-    if (id == FrogId.fishing) c.translate(-8, 0);
-    if (id == FrogId.umbrella) c.translate(0, 3);
-    final seat = specOf(id).seat;
-    if (seat != Seat.cloud && !isSoaking(id)) paintPad(c, 0, -2, 20, 7);
-    if (known) {
-      paintFrog(c, id, time.value + id.index * 4);
-    } else {
-      c.saveLayer(
-          null,
-          Paint()
-            ..colorFilter =
-                const ColorFilter.mode(Color(0xFF4A7F8C), BlendMode.srcIn));
-      paintFrog(c, id, .5);
-      c.restore();
-    }
-    c.restore();
-  }
-
-  @override
-  bool shouldRepaint(_Portrait old) =>
-      old.known != known || old.id != id || old.ratio != ratio;
 }

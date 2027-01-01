@@ -33,7 +33,7 @@ Future<List<double>> _play({required int session, double pops = 0}) async {
     for (owed += pops / 12; owed >= 1; owed--) {
       pond.popBubble();
     }
-    pond.invite();
+    pond.buy();
     if (pond.welcome() != null) {
       waits.add(since * 5 / 60);
       since = 0;
@@ -43,7 +43,7 @@ Future<List<double>> _play({required int session, double pops = 0}) async {
 }
 
 void main() {
-  test('초대 비용은 뒤로 갈수록 비싸진다', () {
+  test('개구리 값은 뒤로 갈수록 비싸진다', () {
     final costs = [for (final f in frogCatalog.skip(1)) costOf(f.id)];
     for (var i = 1; i < costs.length; i++) {
       expect(costs[i], greaterThan(costs[i - 1]));

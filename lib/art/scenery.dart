@@ -127,9 +127,9 @@ void paintSeat(Canvas c, FrogId id, num x, num y) {
 
 const bushW = 56, bushH = 36;
 
-/// 손님이 찾아오는 풀숲. 밑동 가운데가 원점.
+/// 새 개구리를 데려오는 풀숲. 밑동 가운데가 원점.
 ///
-/// 물방울이 찰수록 잦게 부스럭거리고, 손님이 닿으면 [guest]가 고개를 내민다.
+/// 물방울이 찰수록 잦게 부스럭거리고, 산 개구리가 닿으면 [guest]가 고개를 내민다.
 void paintBush(Canvas c, Offset at, double t,
     {required double approach,
     FrogId? guest,
@@ -204,12 +204,12 @@ void paintBush(Canvas c, Offset at, double t,
   }
 }
 
-/// 팻말에 적힐 것: 모은 물방울과 드는 물방울, 초대장을 보냈는지.
+/// 팻말에 적힐 것: 가진 물방울과 값, 이미 사서 오는 중인지.
 class Tally {
-  const Tally(this.have, this.cost, {this.invited = false});
+  const Tally(this.have, this.cost, {this.bought = false});
 
   final int have, cost;
-  final bool invited;
+  final bool bought;
   bool get enough => have >= cost;
 
   /// 다 찼을 때는 넘치는 만큼을 적지 않는다.
@@ -255,41 +255,28 @@ void paintGain(Canvas c, Offset at, double k, int amount) {
   }
 }
 
-/// 풀숲에 꽂힌 나무 팻말. 모은 물방울이 늘 적혀 있고, 다 차면 초대장이 놓인다.
+/// 풀숲에 꽂힌 값 팻말. 가진 물방울과 값이 적혀 있고, 살 수 있으면 초록이 된다.
 void _sign(Canvas c, Offset at, double t, Tally tally) {
-  final letter = tally.enough || tally.invited;
-  final w = letter ? 27 : _widthOf(tally.text) + 17;
+  final green = tally.enough && !tally.bought;
+  final w = tally.bought ? 27 : _widthOf(tally.text) + 17;
+  final up = green && t % 1.2 < .2 ? 1 : 0;
   final x0 = at.dx.round() - w ~/ 2;
-  final y0 = at.dy.round() - 21;
-  Sprite.of(('sign', w), w, 20, (d) {
-    d.box(w ~/ 2 - 2, 12, 4, 8, ink);
-    d.box(w ~/ 2 - 1, 12, 2, 8, 0x9A6840);
+  final y0 = at.dy.round() - 21 - up;
+  Sprite.of(('sign', w, green), w, 21, (d) {
+    d.box(w ~/ 2 - 2, 12, 4, 9, ink);
+    d.box(w ~/ 2 - 1, 12, 2, 9, 0x9A6840);
     d.box(1, 0, w - 2, 13, ink);
     d.box(0, 1, w, 11, ink);
-    d.box(1, 1, w - 2, 11, 0xD9A66A);
-    d.box(1, 1, w - 2, 1, 0xF0C98F);
-    d.box(1, 10, w - 2, 2, 0xB98455);
+    d.box(1, 1, w - 2, 11, green ? 0xB9E37A : 0xD9A66A);
+    d.box(1, 1, w - 2, 1, green ? 0xE3F7B4 : 0xF0C98F);
+    d.box(1, 10, w - 2, 2, green ? 0x8CC765 : 0xB98455);
   }).draw(c, x0, y0);
-  if (tally.invited) {
-    // 손님이 오는 중
+  if (tally.bought) {
+    // 오는 중
     for (var i = 0; i < 3; i++) {
       final up = (t * 4).floor() % 3 == i ? 1 : 0;
       box(c, x0 + 8 + i * 4, y0 + 6 - up, 2, 2, ink);
     }
-    return;
-  }
-  if (letter) {
-    final up = t % 1 < .5 ? 1 : 0;
-    Sprite.art('letter', const [
-      '#############',
-      '#ww#######ww#',
-      '#wwww###wwww#',
-      '#wwwwrrrwwww#',
-      '#wwwwrrrwwww#',
-      '#wwwwwwwwwww#',
-      '#############',
-    ], const {'w': 0xFFF9EC, 'r': 0xE0695A})
-        .draw(c, x0 + 7, y0 + 3 - up);
     return;
   }
   Sprite.art('tinydrop', const ['..#..', '.#a#.', '#waa#', '#aaa#', '.###.'],

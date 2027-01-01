@@ -141,6 +141,18 @@ class PixelIcon extends StatelessWidget {
     '.######.',
   ], {'y': 0xF7DD85, 'o': 0xF07A3C});
 
+  static const drop = PixelIcon('drop', [
+    '....#....',
+    '...#a#...',
+    '..#aaa#..',
+    '.#aaaaa#.',
+    '#awwaaaa#',
+    '#awaaaaa#',
+    '#aaaaaaa#',
+    '.#aaaaa#.',
+    '..#####..',
+  ], {'a': 0x8FD6F2, 'w': 0xFFFFFF}, dot: 3);
+
   static const heart = PixelIcon('heart', [
     '.##.##.',
     '#ff#ff#',

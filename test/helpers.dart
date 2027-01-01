@@ -13,7 +13,7 @@ class MemoryStore implements PondStore {
 FrogSpec? bringOne(PondController pond, void Function(Duration) pass) {
   pass(const Duration(days: 40));
   pond.tick();
-  pond.invite();
+  pond.buy();
   pass(const Duration(seconds: 9));
   pond.tick();
   return pond.welcome();

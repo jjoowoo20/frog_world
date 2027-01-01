@@ -24,7 +24,7 @@ const _patience = {
 /// 하트 하나마다, 그리고 제 소품을 쓰는 동안 더 버는 비율.
 const heartBonus = .06, decorBonus = .5;
 
-/// 꺼 둔 동안의 벌이. 다음 초대 한 번 값까지만 쌓인다.
+/// 꺼 둔 동안의 벌이. 다음 개구리 값까지만 쌓인다.
 const awayShare = .2;
 
 /// 놀아 줄 때 버는 양. 1분 벌이의 몇 배인지.
@@ -41,7 +41,7 @@ const newTaleMinutes = 8.0,
 /// 앞 개구리보다 5분씩 길어지고, 등급이 오르면 더 길어진다.
 double patienceFor(FrogId id) => 5 * id.index * _patience[specOf(id).rarity]!;
 
-/// 초대하는 데 드는 물방울. 앞 개구리들이 모두 와 있을 때의 벌이로 매긴다.
+/// 개구리를 데려오는 값(물방울). 앞 개구리들이 모두 와 있을 때의 벌이로 매긴다.
 int costOf(FrogId id) {
   final income = frogCatalog
       .take(id.index)

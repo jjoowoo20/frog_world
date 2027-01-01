@@ -42,17 +42,17 @@ void main() {
     expect(pond.someoneWaiting, isFalse);
   });
 
-  test('물방울이 모여야 초대할 수 있고, 조금 뒤 정해진 순서로 온다', () async {
+  test('물방울이 모여야 살 수 있고, 정해진 순서로 온다', () async {
     final pond = open();
     await pond.load();
     expect(pond.cost, 5);
     watch(pond, const Duration(minutes: 4, seconds: 58));
-    expect(pond.canInvite, isFalse);
-    expect(pond.invite(), isFalse);
+    expect(pond.canBuy, isFalse);
+    expect(pond.buy(), isFalse);
     watch(pond, const Duration(seconds: 3));
-    expect(pond.invite(), isTrue);
+    expect(pond.buy(), isTrue);
     expect(pond.drops, 0);
-    expect(pond.invite(), isFalse, reason: '한 번에 한 장만');
+    expect(pond.buy(), isFalse, reason: '한 번에 한 장만');
     expect(pond.welcome(), isNull, reason: '아직 오는 중');
     watch(pond, const Duration(seconds: 8));
     expect(pond.welcome()?.id, FrogId.sleepy);
@@ -61,7 +61,7 @@ void main() {
       expect(bringOne(pond, pass)?.id, f.id);
     }
     expect(pond.next, isNull);
-    expect((pond.cost, pond.untilInvite, pond.approach), (null, null, 0));
+    expect((pond.cost, pond.untilEnough, pond.approach), (null, null, 0));
     expect(bringOne(pond, pass), isNull);
   });
 
@@ -90,7 +90,7 @@ void main() {
     expect(pond.calm, 0);
   });
 
-  test('꺼 둔 동안은 조금씩, 초대 한 번 값까지만 모인다', () async {
+  test('꺼 둔 동안은 조금씩, 다음 개구리 값까지만 모인다', () async {
     final a = open();
     await a.load();
     bringUntil(a, 12, pass);
@@ -108,7 +108,7 @@ void main() {
     final b = open();
     await b.load();
     expect(b.drops, b.cost);
-    expect(b.invite(), isTrue);
+    expect(b.buy(), isTrue);
     expect(b.drops, 0);
   });
 
@@ -398,13 +398,13 @@ void main() {
     expect((b.sound, b.awake), (false, true));
   });
 
-  test('초대장과 물방울이 저장되고, 온 손님은 도망가지 않는다', () async {
+  test('산 개구리와 물방울이 저장되고, 온 개구리는 도망가지 않는다', () async {
     final a = open();
     await a.load();
     pass(const Duration(days: 1));
     a.tick();
     a.popBubble();
-    expect(a.invite(), isTrue);
+    expect(a.buy(), isTrue);
     await a.save();
     pass(const Duration(days: 3));
     final b = open();
@@ -428,7 +428,7 @@ void main() {
     a.tick();
     expect(a.approach, 0);
     watch(a, const Duration(minutes: 5, seconds: 1));
-    expect(a.canInvite, isTrue);
+    expect(a.canBuy, isTrue);
     store.data = '{깨짐';
     final b = open();
     await b.load();

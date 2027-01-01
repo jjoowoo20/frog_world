@@ -26,6 +26,7 @@ import 'book_screen.dart';
 import 'decor_sheet.dart';
 import 'pixel_panel.dart';
 import 'settings_sheet.dart';
+import 'shop_sheet.dart';
 import 'treasure_screen.dart';
 import 'zone_tabs.dart';
 
@@ -205,7 +206,7 @@ class _PondScreenState extends State<PondScreen>
     ..approach = pond.approach
     ..tally = pond.cost == null
         ? null
-        : Tally(pond.drops, pond.cost!, invited: pond.invited);
+        : Tally(pond.drops, pond.cost!, bought: pond.bought);
 
   /// 지금부터 [from]~[to]초 사이의 어느 때.
   double _after(double from, double to) =>
@@ -502,38 +503,36 @@ class _PondScreenState extends State<PondScreen>
     _moment.passer = (pool[_luck.nextInt(pool.length)], t);
   }
 
-  /// 팻말을 눌렀을 때: 초대하거나, 얼마나 남았는지 알려 준다.
-  void _tapBush(int page) {
-    if (_moment.guest != null) {
-      _welcome(page);
+  /// 값 팻말을 눌렀을 때: 다음 개구리를 사는 창을 연다.
+  Future<void> _tapBush(int page) async {
+    if (pond.bought) return;
+    if (pond.cost == null) {
+      _tell('모두 데려왔어요. 이제 함께 쉬면 돼요');
       return;
     }
-    if (pond.invite()) {
-      widget.sound.chime();
-      _tell('초대장을 보냈어요. 풀숲을 지켜봐 주세요', 7);
-      return;
-    }
-    if (pond.invited) {
-      _tell('손님이 오고 있어요');
-      return;
-    }
-    final cost = pond.cost;
-    if (cost == null) {
-      _tell('모두 만났어요. 이제 함께 쉬면 돼요');
-      return;
-    }
-    _tell('물방울 ${cost - pond.drops}개만 더! '
-        '켜 두면 ${_about(pond.untilInvite!)}');
+    setState(() => _speaker = null);
+    if (!await showShop(context, pond) || !mounted) return;
+    if (!pond.buy()) return;
+    _bushPage = page;
+    widget.sound.chime();
+    _readTally();
   }
 
-  static String _about(Duration d) {
-    final m = (d.inSeconds / 60).ceil();
-    if (m <= 1) return '1분 안에';
-    return m < 60
-        ? '약 $m분'
-        : m % 60 == 0
-            ? '약 ${m ~/ 60}시간'
-            : '약 ${m ~/ 60}시간 ${m % 60}분';
+  /// 값을 치른 개구리는 풀숲에서 얼굴을 내밀었다가 바로 뛰어나온다.
+  int? _bushPage;
+  double _peekSince = -1;
+
+  void _runArrival(double t) {
+    if (_moment.guest == null || !_splashed || !_handsFree) {
+      _peekSince = -1;
+      return;
+    }
+    if (_peekSince < 0) {
+      _peekSince = t;
+    } else if (t - _peekSince > .9) {
+      _peekSince = -1;
+      _welcome((_bushPage ?? _page).clamp(0, _pages - 1));
+    }
   }
 
   void _tellCalm() {
@@ -544,7 +543,7 @@ class _PondScreenState extends State<PondScreen>
     }
     final next = calms[pond.calm + 1];
     _tell(
-        '${now.name} · ${_about(next.after - pond.open)} 더 켜 두면 '
+        '${now.name} · ${about(next.after - pond.open)} 더 켜 두면 '
         '물방울이 ${_times(next.gain)}',
         6);
   }
@@ -699,6 +698,7 @@ class _PondScreenState extends State<PondScreen>
       ..arrivalAge = t - _arrivedAt;
     if (t - _lastTick >= .25) {
       _lastTick = t;
+      if (pond.bought) pond.tick();
       _readTally();
       _moment
         ..ripples.removeWhere((r) => t - r.$2 > 2)
@@ -741,6 +741,7 @@ class _PondScreenState extends State<PondScreen>
             _moment.ghost == null);
     _runFly(t);
     _runHeld(t);
+    _runArrival(t);
     _runBubbles(t);
     _runPasser(t,
         still: !sliding && _card == null && _moment.ghost == null);
@@ -1020,8 +1021,8 @@ class _PondScreenState extends State<PondScreen>
             ),
           ],
           if (_speaker != null) _bubble(_speaker!),
-          // 화면 낭독기로도 손님을 맞이할 수 있게.
-          if (_moment.guest != null || pond.canInvite)
+          // 화면 낭독기로도 데려올 수 있게.
+          if (pond.cost != null && !pond.bought)
             Positioned(
               left: bush.dx - 60,
               top: bush.dy - bushH * _scene.cell,
@@ -1030,9 +1031,7 @@ class _PondScreenState extends State<PondScreen>
               child: IgnorePointer(
                 child: Semantics(
                   button: true,
-                  label: _moment.guest != null
-                      ? '부스럭거리는 풀숲 들춰 보기'
-                      : '초대장 보내기',
+                  label: '새 개구리 데려오기, 물방울 ${pond.cost}개',
                   onTap: () => _tapBush(_page),
                   child: const SizedBox.expand(),
                 ),
@@ -1169,7 +1168,7 @@ class _PondScreenState extends State<PondScreen>
               child: _card != null
                   ? _WelcomeCard(
                       key: ValueKey(_card!.id),
-                      title: '${_card!.name}가 놀러 왔어요',
+                      title: '${_card!.name}를 데려왔어요',
                       line: _card!.line,
                       onTap: _closeCard,
                     )

@@ -17,7 +17,7 @@ import 'helpers.dart';
 
 void main() {
   for (final size in const [Size(390, 844), Size(1280, 720), Size(320, 568)]) {
-    testWidgets('풀숲을 누르면 손님이 오고 도감에 오른다 $size', (tester) async {
+    testWidgets('풀숲에서 물방울로 사면 도감에 오른다 $size', (tester) async {
       tester.view
         ..physicalSize = size
         ..devicePixelRatio = 1;
@@ -36,24 +36,28 @@ void main() {
         }
       }
 
-      // 아직은 눌러도 아무도 없다.
+      // 물방울이 모자라면 살 수 없다.
       await tester.tapAt(bush);
+      await run(.6);
+      await tester.tap(find.text('5개 모자라요'));
       await run(.3);
-      expect(pond.residents.length, 1);
+      expect((pond.bought, pond.residents.length), (false, 1));
+      await tester.tapAt(const Offset(20, 20));
+      await run(.6);
 
       now = now.add(const Duration(days: 1));
       await run(1.2);
       await tester.tapAt(bush);
-      await tester.pump();
-      expect(pond.invited, isTrue);
-      expect(find.textContaining(keepWords('초대장을')), findsOneWidget);
-      now = now.add(const Duration(seconds: 9));
-      await run(1.2);
-      await tester.tapAt(bush);
+      await run(.6);
+      // 값과 가진 물방울을 보고, 내고, 기다릴 것 없이 튀어나온다.
+      expect(find.text('5'), findsOneWidget);
+      await tester.tap(find.text('5개 내고 데려오기'));
+      await run(.5);
+      expect((pond.bought, pond.drops), (true, 0));
+      now = now.add(const Duration(seconds: 2));
+      await run(4);
       expect(pond.hasMet(FrogId.sleepy), isTrue);
-      expect(find.text('졸린 개구리가 놀러 왔어요'), findsNothing);
-      await run(2);
-      expect(find.text('졸린 개구리가 놀러 왔어요'), findsOneWidget);
+      expect(find.text('졸린 개구리를 데려왔어요'), findsOneWidget);
 
       await tester.tap(find.text('도감'));
       await run(.8);
@@ -121,11 +125,13 @@ void main() {
     now = now.add(const Duration(days: 9));
     await settle();
     await tester.tapAt(bush);
-    now = now.add(const Duration(seconds: 9));
     await settle();
-    await tester.tapAt(bush);
+    await tester.tap(find.textContaining('내고 데려오기'));
     await settle();
-    await tester.tap(find.text('물방울 개구리가 놀러 왔어요'));
+    now = now.add(const Duration(seconds: 2));
+    await settle();
+    await settle();
+    await tester.tap(find.text('물방울 개구리를 데려왔어요'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('희귀 존이 열렸어요!'), findsOneWidget);
     await tester.tap(find.text('희귀 존이 열렸어요!'));
@@ -524,7 +530,10 @@ void main() {
 
     await tester.tapAt(scene.toScreen(scene.bushOf(0) - const Offset(0, 20)));
     await tester.pump();
-    expect(find.textContaining(keepWords('개만 더!')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('4개 모자라요'), findsOneWidget);
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pump(const Duration(milliseconds: 500));
 
     await watch(9 * 60);
     expect(pond.calm, 0);
@@ -558,7 +567,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     now = now.add(const Duration(days: 1));
     await tester.pump(const Duration(seconds: 1));
-    expect(pond.canInvite, isTrue);
+    expect(pond.canBuy, isTrue);
     await tester.pumpWidget(const SizedBox());
   });
 }
