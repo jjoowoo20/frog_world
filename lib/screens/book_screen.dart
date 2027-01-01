@@ -8,8 +8,10 @@ import '../art/scenery.dart';
 import '../game/friendship.dart';
 import '../game/frog_catalog.dart';
 import '../game/pond_controller.dart';
+import '../game/treasures.dart';
 import 'pixel_panel.dart';
 import 'tales_screen.dart';
+import 'treasure_screen.dart';
 import 'zone_tabs.dart';
 
 /// 도감. 옆으로 밀면 희귀도가 바뀌고, 위아래로 밀면 더 보인다.
@@ -155,7 +157,7 @@ class _BookScreenState extends State<BookScreen>
   }
 
   Widget _header(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(8, 10, 20, 10),
+        padding: const EdgeInsets.fromLTRB(6, 10, 14, 10),
         child: Row(children: [
           IconButton(
             tooltip: '연못으로 돌아가기',
@@ -170,16 +172,27 @@ class _BookScreenState extends State<BookScreen>
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                     color: inkColor,
-                    fontSize: 22,
+                    fontSize: 20,
                     fontWeight: FontWeight.w800)),
           ),
+          PixelPanel(
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => TreasureScreen(pond: widget.pond))),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: const Text('보물',
+                style: TextStyle(
+                    color: inkColor,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800)),
+          ),
+          const SizedBox(width: 7),
           PixelPanel(
             onTap: () {
               setState(() => _fresh = false);
               Navigator.of(context).push(MaterialPageRoute<void>(
                   builder: (_) => TalesScreen(pond: widget.pond)));
             },
-            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               const Text('목격담',
                   style: TextStyle(
@@ -301,6 +314,15 @@ class _BookScreenState extends State<BookScreen>
                 alpha: hearts >= secretHearts ? 1 : .78),
           ]),
         ),
+        const SizedBox(height: 12),
+        if (pond.treasureAt(f.id) != null)
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            TreasureIcon(f.id, size: 40),
+            const SizedBox(width: 10),
+            Flexible(
+                child: line('받은 선물: ${treasures[f.id]!.name}', 13.5,
+                    alpha: .9)),
+          ]),
         const SizedBox(height: 14),
         Wrap(
           spacing: 10,

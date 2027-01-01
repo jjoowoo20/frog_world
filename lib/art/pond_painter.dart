@@ -18,6 +18,7 @@ import 'incident_painter.dart';
 import 'palette.dart';
 import 'scene.dart';
 import 'scenery.dart';
+import 'treasure_art.dart';
 
 /// 매 프레임 바뀌는 값들. 화면이 채우고 화가가 읽는다.
 class PondMoment {
@@ -65,6 +66,12 @@ class PondMoment {
   /// 머리 위에 물방울이 맺힌 개구리와 맺힌 때.
   final Map<FrogId, double> bubbles = {};
   static const bubbleTime = 30.0;
+
+  /// 선물을 두고 간 개구리들. 꾸러미는 그 개구리 옆에 놓인다.
+  List<FrogId> gifts = const [];
+
+  Offset giftAt(FrogId from, Scene scene) =>
+      scene.spotOf(from) + const Offset(19, 4);
 
   /// 고요함의 단계와, 그에 따라 서서히 짙어지는 0..1.
   int calm = 0;
@@ -250,6 +257,9 @@ class PondPainter extends CustomPainter {
       c.restore();
     }
     _crowd(c, t, camera);
+    for (final id in m.gifts) {
+      paintParcel(c, m.giftAt(id, s), t + id.index);
+    }
     for (final MapEntry(key: id, value: born) in m.bubbles.entries) {
       final age = t - born;
       // 사라지기 직전에는 깜빡인다.

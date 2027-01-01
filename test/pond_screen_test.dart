@@ -279,6 +279,10 @@ void main() {
       pond = PondController(store: MemoryStore(), clock: () => now);
       await pond.load();
       bringUntil(pond, frogs, (d) => now = now.add(d));
+      // 선물이 있으면 그 연못부터 보여 주므로 미리 열어 둔다.
+      for (final g in pond.gifts) {
+        pond.openGift(g);
+      }
       for (var i = 0; i < tales; i++) {
         pond.witness(IncidentId.values[i]);
       }
@@ -363,6 +367,51 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     });
+  });
+
+  testWidgets('다녀오면 선물이 놓여 있고, 열면 보물 상자에 들어간다', (tester) async {
+    for (final size in const [Size(390, 844), Size(320, 568)]) {
+      tester.view
+        ..physicalSize = size
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      var now = DateTime(2026, 1, 1, 12);
+      final store = MemoryStore();
+      final before = PondController(store: store, clock: () => now);
+      await before.load();
+      await before.save();
+      now = now.add(const Duration(hours: 2));
+      final pond = PondController(store: store, clock: () => now);
+      await pond.load();
+      expect(pond.gifts, [FrogId.tree]);
+      await tester.pumpWidget(FrogWorldApp(pond: pond, fixedHour: 12));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.textContaining(keepWords('놓여 있어요!')), findsOneWidget);
+
+      final scene = Scene(size, 1);
+      await tester.tapAt(scene
+          .toScreen(scene.spotOf(FrogId.tree) + const Offset(19, 4 - 8)));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('네잎클로버'), findsOneWidget);
+      expect(pond.gifts, isEmpty);
+      await tester.tap(find.text('네잎클로버'));
+      await tester.pump(const Duration(milliseconds: 400));
+
+      await tester.tap(find.text('도감'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('보물'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('보물 상자  1 / 30'), findsOneWidget);
+      await tester.tap(find.text('네잎클로버'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.textContaining(keepWords('정성이다')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('물방울이 맺히면 눌러서 모으고, 고요해지면 알려 준다', (tester) async {

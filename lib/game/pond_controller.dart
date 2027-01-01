@@ -8,6 +8,7 @@ import 'economy.dart';
 import 'friendship.dart';
 import 'frog_catalog.dart';
 import 'incidents.dart';
+import 'treasures.dart';
 
 /// 저장소 경계. 테스트에서는 메모리 구현으로 바꿔 끼운다.
 abstract interface class PondStore {
@@ -61,6 +62,11 @@ class PondController extends ChangeNotifier {
   Duration _open = Duration.zero;
   bool _away = false;
   double _awayGain = 0;
+
+  /// 이번에 비운 시간, 아직 안 연 선물을 둔 개구리, 받은 보물과 받은 때.
+  Duration _gone = Duration.zero;
+  final List<FrogId> _gifts = [];
+  final Map<FrogId, DateTime> _treasures = {};
   late DateTime _lastSeen = _clock();
   late DateTime _lastSaved = _lastSeen;
 
@@ -244,6 +250,48 @@ class PondController extends ChangeNotifier {
   void comeBack() {
     tick();
     _away = false;
+    _leaveGifts(_gone);
+    _gone = Duration.zero;
+  }
+
+  // ── 선물 ──
+
+  /// 아직 열지 않은 선물을 두고 간 개구리들.
+  List<FrogId> get gifts => List.unmodifiable(_gifts);
+  DateTime? treasureAt(FrogId from) => _treasures[from];
+  int get treasureCount => _treasures.length;
+
+  /// 비운 시간만큼 선물이 놓인다. 쌓여도 셋까지, 못 받은 것 위주로.
+  void _leaveGifts(Duration away) {
+    final n = math.min(giftsFor(away), giftsAfter.length - _gifts.length);
+    if (n <= 0) return;
+    final luck = math.Random(_clock().millisecondsSinceEpoch);
+    for (var i = 0; i < n; i++) {
+      final can = [
+        for (final id in _met.keys)
+          if (!_gifts.contains(id)) id,
+      ];
+      if (can.isEmpty) break;
+      final fresh = [
+        for (final id in can)
+          if (!_treasures.containsKey(id)) id,
+      ];
+      final pool = fresh.isNotEmpty && luck.nextDouble() < .75 ? fresh : can;
+      _gifts.add(pool[luck.nextInt(pool.length)]);
+    }
+    _changed();
+  }
+
+  /// 선물을 연다. 처음 받는 보물인지와 함께 들어 있던 물방울 수.
+  ({bool first, int drops})? openGift(FrogId from) {
+    if (!_gifts.remove(from)) return null;
+    final first = !_treasures.containsKey(from);
+    final n = math.max(
+        1, (income * (first ? newGiftMinutes : oldGiftMinutes)).round());
+    _drops += n;
+    _treasures.putIfAbsent(from, _clock);
+    _changed();
+    return (first: first, drops: n);
   }
 
   /// 자리를 비운 사이 모인 물방울. 한 번 물으면 비워진다.
@@ -271,6 +319,8 @@ class PondController extends ChangeNotifier {
       _names.clear();
       _snacks = 0;
       _passers.clear();
+      _gifts.clear();
+      _treasures.clear();
       _drops = 0;
       _invitedAt = null;
       _lastSeen = _clock();
@@ -319,6 +369,16 @@ class PondController extends ChangeNotifier {
         _passers[p] = DateTime.fromMillisecondsSinceEpoch(at);
       }
     }
+    final treasures = data['treasures'] as Map<String, dynamic>? ?? const {};
+    for (final f in FrogId.values) {
+      if (treasures[f.name] case final int at) {
+        _treasures[f] = DateTime.fromMillisecondsSinceEpoch(at);
+      }
+    }
+    final byName = FrogId.values.asNameMap();
+    for (final name in data['gifts'] as List<dynamic>? ?? const []) {
+      if (byName[name] case final id? when _met.containsKey(id)) _gifts.add(id);
+    }
     _drops = (data['drops'] as num?)?.toDouble() ?? _fromWaiting(data['waited']);
     if (data['invited'] case final int at when next != null) {
       _invitedAt = DateTime.fromMillisecondsSinceEpoch(at);
@@ -346,6 +406,12 @@ class PondController extends ChangeNotifier {
       final minutes = elapsed.inMicroseconds / 6e7 * speed;
       if (_away || elapsed > _glance) {
         if (elapsed > _forgive) _open = Duration.zero;
+        if (_away) {
+          _gone += elapsed;
+        } else {
+          // 켜 둔 채 노트북을 덮었다 연 경우. 떠난다는 말 없이 비운 셈이다.
+          _leaveGifts(elapsed);
+        }
         final gain = income * awayShare * minutes;
         final room = math.max(0.0, (cost ?? 0) - _drops);
         _drops += math.min(gain, room);
@@ -399,6 +465,11 @@ class PondController extends ChangeNotifier {
           for (final e in _passers.entries)
             e.key.name: e.value.millisecondsSinceEpoch,
         },
+        'treasures': {
+          for (final e in _treasures.entries)
+            e.key.name: e.value.millisecondsSinceEpoch,
+        },
+        'gifts': [for (final g in _gifts) g.name],
         'drops': _drops,
         if (_invitedAt case final at?) 'invited': at.millisecondsSinceEpoch,
           'seen': _lastSeen.millisecondsSinceEpoch,

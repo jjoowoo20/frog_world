@@ -8,6 +8,7 @@ import 'package:frog_world/game/friendship.dart';
 import 'package:frog_world/game/frog_catalog.dart';
 import 'package:frog_world/game/incidents.dart';
 import 'package:frog_world/game/settings.dart';
+import 'package:frog_world/game/treasures.dart';
 import 'package:frog_world/game/weather.dart';
 import 'package:frog_world/game/pond_controller.dart';
 
@@ -108,6 +109,60 @@ void main() {
     expect(b.drops, b.cost);
     expect(b.invite(), isTrue);
     expect(b.drops, 0);
+  });
+
+  test('비운 시간만큼 선물이 놓이고, 셋을 넘지 않고, 저장된다', () async {
+    expect(treasures.keys.toSet(), FrogId.values.toSet());
+    expect({for (final t in treasures.values) t.name}.length, 30);
+    final a = open();
+    await a.load();
+    expect(a.gifts, isEmpty, reason: '처음 켰을 때는 없다');
+    bringUntil(a, 12, pass);
+    for (final g in a.gifts) {
+      a.openGift(g);
+    }
+    for (final (away, count) in const [
+      (Duration(minutes: 29), 0),
+      (Duration(minutes: 31), 1),
+      (Duration(hours: 5), 3),
+      (Duration(days: 30), 3),
+    ]) {
+      a.leave();
+      pass(away);
+      a.comeBack();
+      expect(a.gifts.length, count, reason: '$away');
+    }
+    await a.save();
+    final b = open();
+    await b.load();
+    expect(b.gifts, a.gifts);
+    final from = b.gifts.firstWhere((g) => b.treasureAt(g) == null);
+    final before = b.drops;
+    final got = b.openGift(from)!;
+    expect((got.first, got.drops), (true, 120));
+    expect(b.drops - before, 120);
+    expect(b.openGift(from), isNull);
+    expect(b.treasureAt(from), isNotNull);
+    expect(b.gifts.length, 2);
+
+    // 켜 둔 채 노트북을 덮었다 열어도 돌아온 순간 놓인다.
+    for (final g in b.gifts) {
+      b.openGift(g);
+    }
+    pass(const Duration(hours: 1));
+    b.tick();
+    expect(b.gifts.length, 1);
+
+    // 오래 드나들면 만난 개구리의 보물을 모두 받는다.
+    for (var i = 0; i < 120; i++) {
+      b.leave();
+      pass(const Duration(hours: 13));
+      b.comeBack();
+      for (final g in b.gifts) {
+        b.openGift(g);
+      }
+    }
+    expect(b.treasureCount, 12);
   });
 
   test('놀아 주면 물방울을 더 번다', () async {

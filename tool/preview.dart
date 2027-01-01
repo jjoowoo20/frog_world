@@ -10,6 +10,7 @@ import 'package:frog_world/art/palette.dart';
 import 'package:frog_world/art/pond_painter.dart';
 import 'package:frog_world/art/scene.dart';
 import 'package:frog_world/art/scenery.dart';
+import 'package:frog_world/art/treasure_art.dart';
 import 'package:frog_world/game/decor.dart';
 import 'package:frog_world/game/economy.dart';
 import 'package:frog_world/game/frog_catalog.dart';
@@ -120,6 +121,16 @@ void main() {
         ..tally = const Tally(80, 80)
         ..fed = (FrogId.tree, 8.2, true));
       await _pond('snow', phone, 20, all(9)..weather = Weather.snow);
+      // 선물 30종
+      await _save('treasures', const Size(1320, 1040), (c) {
+        c.drawColor(const Color(0xFFFFF9EC), BlendMode.src);
+        c.scale(10);
+        for (final id in FrogId.values) {
+          treasureSprite(id)
+              .draw(c, 6 + id.index % 6 * 21, 5 + id.index ~/ 6 * 20);
+        }
+      });
+      await _pond('gifts', phone, 9, all(9)..gifts = [FrogId.tree, FrogId.sleepy]);
       // 고요함의 끝: 지나가는 손님
       for (final p in Passer.values) {
         await _pond(

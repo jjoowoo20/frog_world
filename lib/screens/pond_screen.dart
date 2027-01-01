@@ -17,11 +17,13 @@ import '../game/incidents.dart';
 import '../game/pond_controller.dart';
 import '../game/settings.dart';
 import '../game/sound.dart';
+import '../game/treasures.dart';
 import '../game/weather.dart';
 import 'book_screen.dart';
 import 'decor_sheet.dart';
 import 'pixel_panel.dart';
 import 'settings_sheet.dart';
+import 'treasure_screen.dart';
 import 'zone_tabs.dart';
 
 class PondScreen extends StatefulWidget {
@@ -78,6 +80,9 @@ class _PondScreenState extends State<PondScreen>
   double _lastTime = 0;
 
   FrogSpec? _card;
+
+  /// 방금 연 선물.
+  ({FrogId from, bool first, int drops})? _gift;
 
   /// 새로 열렸다고 알려 줄 존과, 잠겨 있다고 알려 줄 존.
   Rarity? _opened;
@@ -158,7 +163,18 @@ class _PondScreenState extends State<PondScreen>
   /// 자리를 비운 사이 모인 물방울을 알려 준다.
   void _greet() {
     final n = pond.takeAwayGain();
-    if (n > 0 && mounted) _tell('쉬는 동안 개구리들이 물방울 $n개를 모아 뒀어요', 6);
+    if (!mounted) return;
+    if (pond.gifts.isNotEmpty) {
+      // 선물이 있는 연못부터 보여 준다.
+      if (_bakedFor != null) _goTo(_scene.pageOf(pond.gifts.first));
+      _tell(
+          n > 0
+              ? '물방울 $n개가 모였고, 선물도 놓여 있어요!'
+              : '개구리가 선물을 두고 갔어요!',
+          7);
+    } else if (n > 0) {
+      _tell('쉬는 동안 개구리들이 물방울 $n개를 모아 뒀어요', 6);
+    }
   }
 
   void _onSecond() {
@@ -296,6 +312,24 @@ class _PondScreenState extends State<PondScreen>
         ..gains.add((o - Offset(_moment.camera, 0), _moment.t, n));
       widget.sound.plop();
       _readTally();
+      return true;
+    }
+    return false;
+  }
+
+  bool _openGiftAt(Offset at) {
+    for (final from in pond.gifts) {
+      final o = _moment.giftAt(from, _scene) - const Offset(0, 8);
+      if ((at - o).distance > 13) continue;
+      final got = pond.openGift(from);
+      if (got == null) return false;
+      widget.sound.chime();
+      _moment.tappedAt[from] = _moment.t;
+      setState(() {
+        _speaker = null;
+        _toast = null;
+        _gift = (from: from, first: got.first, drops: got.drops);
+      });
       return true;
     }
     return false;
@@ -506,6 +540,7 @@ class _PondScreenState extends State<PondScreen>
     _moment
       ..residents = [for (final f in pond.residents) f.id]
       ..guest = pond.someoneWaiting ? pond.next!.id : null
+      ..gifts = pond.gifts
       ..calm = pond.calm;
     _readTally();
     if (_bakedFor != null) {
@@ -558,6 +593,7 @@ class _PondScreenState extends State<PondScreen>
         still: !sliding &&
             _splashed &&
             _card == null &&
+            _gift == null &&
             _opened == null &&
             _moment.ghost == null);
     _runFly(t);
@@ -666,10 +702,14 @@ class _PondScreenState extends State<PondScreen>
       _enterOpened();
       return;
     }
+    if (_gift != null) {
+      setState(() => _gift = null);
+      return;
+    }
     if (_catchFly(_scene.toCell(d.localPosition))) return;
     final at =
         _scene.toCell(d.localPosition) + Offset(_moment.camera, 0);
-    if (_popBubble(at)) return;
+    if (_popBubble(at) || _openGiftAt(at)) return;
     final page = (at.dx / _scene.w).floor().clamp(0, _pages - 1);
     final bush = at - _scene.bushOf(page);
     if (bush.dx.abs() < bushW / 2 + 2 && bush.dy > -bushH - 14) {
@@ -895,7 +935,9 @@ class _PondScreenState extends State<PondScreen>
               ),
             ]),
           ),
-          if (_card == null && !(_opened != null && _splashed))
+          if (_card == null &&
+              _gift == null &&
+              !(_opened != null && _splashed))
             Positioned(
               left: 6,
               right: 6,
@@ -977,7 +1019,18 @@ class _PondScreenState extends State<PondScreen>
                           line: '눌러서 새 연못을 구경해 보세요',
                           onTap: _enterOpened,
                         )
-                      : const SizedBox(width: double.infinity),
+                      : _gift != null
+                          ? _WelcomeCard(
+                              key: ValueKey(_gift),
+                              icon: TreasureIcon(_gift!.from, size: 66),
+                              title: treasures[_gift!.from]!.name,
+                              line: '${treasures[_gift!.from]!.line}\n'
+                                  '${pond.nameOf(_gift!.from)}의 선물'
+                                  '${_gift!.first ? '' : ' (또 받았어요)'}'
+                                  ' · 물방울 +${_gift!.drops}',
+                              onTap: () => setState(() => _gift = null),
+                            )
+                          : const SizedBox(width: double.infinity),
             ),
           ),
         ]);
@@ -1022,6 +1075,7 @@ class _PondScreenState extends State<PondScreen>
     final fresh = _freshTale;
     setState(() {
       _card = null;
+      _gift = null;
       _freshTale = false;
     });
     await Navigator.of(context).push(PageRouteBuilder<void>(
@@ -1039,9 +1093,11 @@ class _WelcomeCard extends StatelessWidget {
       required this.title,
       required this.line,
       required this.onTap,
+      this.icon,
       this.color = paperColor});
 
   final String title, line;
+  final Widget? icon;
   final Color color;
   final VoidCallback onTap;
 
@@ -1054,6 +1110,7 @@ class _WelcomeCard extends StatelessWidget {
             color: color,
             padding: const EdgeInsets.fromLTRB(24, 18, 24, 20),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (icon != null) ...[icon!, const SizedBox(height: 10)],
               Text(title,
                   textAlign: TextAlign.center,
                   style: const TextStyle(

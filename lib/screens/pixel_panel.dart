@@ -7,7 +7,8 @@ const paperColor = Color(0xFFFFF9EC);
 
 /// 한글이 단어 중간에서 줄바꿈되지 않게 글자 사이를 붙여 둔다.
 String keepWords(String s) =>
-    s.split(' ').map((w) => w.split('').join('\u2060')).join(' ');
+    s.splitMapJoin(RegExp(r'\s'),
+        onNonMatch: (w) => w.split('').join('\u2060'));
 
 /// 모서리를 한 칸씩 깎은 도트 테두리.
 class PixelBorder extends ShapeBorder {
